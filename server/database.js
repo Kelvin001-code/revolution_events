@@ -3,7 +3,8 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, writeFil
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import initSqlJs from 'sql.js'
-import { clients, projects, services, slugify } from '../src/data/defaultContent.js'
+import { previousAdminEmail, primaryAdminEmail } from '../src/data/admin.js'
+import { clients, services, slugify } from '../src/data/defaultContent.js'
 
 const require = createRequire(import.meta.url)
 const databaseDirectory = path.resolve(process.env.DATA_DIR || 'data')
@@ -52,7 +53,8 @@ export async function initializeDatabase() {
       byte_size INTEGER NOT NULL,
       alt_text TEXT NOT NULL DEFAULT '',
       caption TEXT NOT NULL DEFAULT '',
-      category TEXT NOT NULL DEFAULT 'general',
+      category TEXT NOT NULL DEFAULT 'Stage & AV',
+      show_homepage INTEGER NOT NULL DEFAULT 0 CHECK (show_homepage IN (0, 1)),
       created_at TEXT NOT NULL
     );
     CREATE TABLE IF NOT EXISTS site_settings (
@@ -99,8 +101,26 @@ export async function initializeDatabase() {
     CREATE INDEX IF NOT EXISTS seasonal_occasions_active_dates ON seasonal_occasions(enabled, start_date, end_date, priority, updated_at);
   `)
 
+  const mediaColumns = database.exec('PRAGMA table_info(media)')[0]?.values ?? []
+  if (!mediaColumns.some((column) => column[1] === 'show_homepage')) {
+    database.run('ALTER TABLE media ADD COLUMN show_homepage INTEGER NOT NULL DEFAULT 0 CHECK (show_homepage IN (0, 1))')
+  }
+  database.run(
+    `UPDATE media
+     SET category = 'Stage & AV', show_homepage = 1
+     WHERE category IN ('Hero Background Slideshow', 'LED & AV Slideshow')`,
+  )
+
+  const previousAdmin = getRow('SELECT id FROM admins WHERE email = ?', [previousAdminEmail])
+  const primaryAdmin = getRow('SELECT id FROM admins WHERE email = ?', [primaryAdminEmail])
+  if (previousAdmin && primaryAdmin) {
+    throw new Error(`Both ${previousAdminEmail} and ${primaryAdminEmail} exist; resolve the duplicate administrator accounts before starting.`)
+  }
+  if (previousAdmin) {
+    database.run('UPDATE admins SET email = ? WHERE id = ?', [primaryAdminEmail, previousAdmin.id])
+  }
+
   seedContent('services', services)
-  seedContent('projects', projects)
   seedContent('clients', clients)
   persistDatabase()
 }

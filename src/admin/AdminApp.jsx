@@ -5,12 +5,19 @@ import {
   seasonalAnimations,
   seasonalOccasionTypes,
 } from '../data/seasonal.js'
+import { primaryAdminEmail } from '../data/admin.js'
 import SeasonalDecorations from '../components/SeasonalDecorations.jsx'
 import {
   appearancePageTargets,
+  appearanceVisibilityTargets,
   defaultWebsiteAppearance,
+  resolvePageVisibility,
   websiteAppearanceUpdateKey,
 } from '../data/appearance.js'
+import {
+  clientLogoCategory,
+  mediaCategories,
+} from '../data/gallery.js'
 import '../styles/admin.css'
 
 const apiBase = `${import.meta.env.BASE_URL}api`
@@ -23,10 +30,8 @@ const adminImageUrl = (value) => {
 const sections = [
   { key: 'overview', label: 'Overview' },
   { key: 'services', label: 'Services' },
-  { key: 'projects', label: 'Projects' },
   { key: 'posts', label: 'Insights' },
   { key: 'testimonials', label: 'Testimonials' },
-  { key: 'clients', label: 'Client logos' },
   { key: 'media', label: 'Media library' },
   { key: 'enquiries', label: 'Enquiries' },
   { key: 'appearance', label: 'Website appearance' },
@@ -34,7 +39,6 @@ const sections = [
 
 const entryTitles = {
   services: 'Service name',
-  projects: 'Project name',
   posts: 'Article title',
   testimonials: 'Testimonial title',
   clients: 'Client name',
@@ -42,7 +46,6 @@ const entryTitles = {
 
 const entrySingulars = {
   services: 'service',
-  projects: 'project',
   posts: 'article',
   testimonials: 'testimonial',
   clients: 'client logo',
@@ -50,7 +53,6 @@ const entrySingulars = {
 
 const addLabels = {
   services: 'Add service',
-  projects: 'Add project',
   posts: 'Add article',
   testimonials: 'Add testimonial',
   clients: 'Add client logo',
@@ -61,13 +63,6 @@ const entryFields = {
     { name: 'number', label: 'Display order', type: 'number' },
     { name: 'alt', label: 'Image description (alt text)' },
     { name: 'description', label: 'Short description', multiline: true },
-  ],
-  projects: [
-    { name: 'type', label: 'Project type' },
-    { name: 'category', label: 'Gallery category' },
-    { name: 'alt', label: 'Image description (alt text)' },
-    { name: 'description', label: 'Short description', multiline: true },
-    { name: 'body', label: 'Project details', multiline: true },
   ],
   posts: [
     { name: 'category', label: 'Category' },
@@ -151,16 +146,16 @@ function Login({ onLogin, csrfToken, theme }) {
   return (
     <main className="admin-login" data-theme={theme}>
       <a className="admin-brand" href={`${import.meta.env.BASE_URL}`}>
-        <img src={`${import.meta.env.BASE_URL}logo2.png`} alt="Revolution Events" />
+        <img src={`${import.meta.env.BASE_URL}${theme === 'light' ? 'logo2-light.png' : 'logo2.png'}`} alt="Revolution Events" />
       </a>
       <section className="admin-panel admin-login-panel">
         <p className="eyebrow">Content management</p>
         <h1>Administrator sign in</h1>
-        <p>Use the account created from the project terminal.</p>
+        <p>Administrator email: {primaryAdminEmail}</p>
         <form className="admin-form" onSubmit={submit}>
           <label>
             Email
-            <input name="email" type="email" autoComplete="username" required />
+            <input name="email" type="email" autoComplete="username" defaultValue={primaryAdminEmail} required />
           </label>
           <label>
             Password
@@ -326,6 +321,19 @@ function MediaLibrary({
   canUseImage,
 }) {
   const [editingId, setEditingId] = useState('')
+  const [editingCategory, setEditingCategory] = useState('')
+  const [uploadCategory, setUploadCategory] = useState(mediaCategories[0].value)
+  const [categoryFilter, setCategoryFilter] = useState('all')
+  const categoryLabels = new Map(mediaCategories.map(({ label, value }) => [value, label]))
+  const availableCategories = [...new Set(media.map(({ category }) => category))]
+    .sort((first, second) => categoryLabel(first).localeCompare(categoryLabel(second)))
+  const visibleMedia = categoryFilter === 'all'
+    ? media
+    : media.filter((item) => item.category === categoryFilter)
+
+  function categoryLabel(value) {
+    return categoryLabels.get(value) || value
+  }
 
   async function replaceImage(event, item) {
     const input = event.currentTarget
@@ -343,8 +351,12 @@ function MediaLibrary({
       altText: values.get('altText'),
       caption: values.get('caption'),
       category: values.get('category'),
+      showOnHomepage: values.get('showOnHomepage') === 'true',
     })
-    if (saved) setEditingId('')
+    if (saved) {
+      setEditingId('')
+      setEditingCategory('')
+    }
   }
 
   return (
@@ -356,8 +368,9 @@ function MediaLibrary({
         </div>
       </div>
       <p className="admin-help">
-        Uploaded and built-in website images are shown here. Built-in images cannot be deleted as files;
-        edit the content using one to remove or replace it. Images up to 8 MB are optimized automatically.
+        Organize gallery photos by category, manage client logos, and choose which non-logo images also
+        appear in the homepage slideshow. Stage &amp; AV images automatically appear in the LED &amp; AV slideshow.
+        Uploads up to 8 MB are optimized automatically.
       </p>
       <form className="admin-upload-form" onSubmit={onUpload}>
         <label>
@@ -365,12 +378,30 @@ function MediaLibrary({
           <input name="file" type="file" accept="image/jpeg,image/png,image/webp,image/avif" required />
         </label>
         <label>
-          Show image on
-          <select name="category" defaultValue="Hero Background Slideshow">
-            <option value="Hero Background Slideshow">Homepage slideshow</option>
-            <option value="LED & AV Slideshow">LED &amp; AV and homepage slideshows</option>
-            <option value="general">Media library only</option>
+          Category
+          <select
+            name="category"
+            value={uploadCategory}
+            onChange={(event) => setUploadCategory(event.target.value)}
+          >
+            {mediaCategories.map(({ label, value }) => (
+              <option value={value} key={value}>{label}</option>
+            ))}
           </select>
+        </label>
+        {uploadCategory !== clientLogoCategory && (
+          <label className="admin-checkbox-label">
+            <input name="showOnHomepage" type="checkbox" value="true" />
+            Include in homepage slideshow
+          </label>
+        )}
+        <label>
+          {uploadCategory === clientLogoCategory ? 'Client name' : 'Caption (optional)'}
+          <input
+            name="caption"
+            maxLength="300"
+            required={uploadCategory === clientLogoCategory}
+          />
         </label>
         <details className="admin-upload-optional">
           <summary>Optional image details</summary>
@@ -378,23 +409,33 @@ function MediaLibrary({
             Image description (alt text)
             <input name="altText" maxLength="300" />
           </label>
-          <label>
-            Caption
-            <input name="caption" maxLength="300" />
-          </label>
         </details>
         <button className="admin-button is-primary" type="submit" disabled={busy}>
           {busy ? 'Uploading…' : 'Upload image'}
         </button>
       </form>
       {media.length ? (
-        <div className="admin-media-grid">
-          {media.map((item) => (
+        <>
+          <label className="admin-media-category-filter">
+            Filter by category
+            <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value)}>
+              <option value="all">All categories</option>
+              {availableCategories.map((category) => (
+                <option value={category} key={category}>{categoryLabel(category)}</option>
+              ))}
+            </select>
+          </label>
+          <div className="admin-media-grid">
+          {visibleMedia.map((item) => (
             <article className="admin-media-card" key={item.id}>
               <img src={item.url} alt={item.altText || item.originalName} loading="lazy" />
               <div>
                 <strong>{item.originalName}</strong>
-                <p>{item.isBuiltIn ? 'Built-in website image' : item.caption || item.altText || item.category}</p>
+                <p>{categoryLabel(item.category)}</p>
+                {item.caption && <p>{item.caption}</p>}
+                {!item.isBuiltIn && item.category !== clientLogoCategory && (
+                  <p>{item.showOnHomepage ? 'Included in homepage slideshow' : 'Not in homepage slideshow'}</p>
+                )}
                 <code>{item.url}</code>
               </div>
               {item.usedBy?.length > 0 && !canUseImage && (
@@ -419,32 +460,55 @@ function MediaLibrary({
                     <input name="altText" maxLength="300" defaultValue={item.altText} />
                   </label>
                   <label>
-                    Caption
-                    <input name="caption" maxLength="300" defaultValue={item.caption} />
+                    {editingCategory === clientLogoCategory ? 'Client name' : 'Caption'}
+                    <input
+                      name="caption"
+                      maxLength="300"
+                      defaultValue={item.caption}
+                      required={editingCategory === clientLogoCategory}
+                    />
                   </label>
                   <label>
-                    Show image on
+                    Category
                     <select
                       name="category"
-                      defaultValue={item.category}
+                      value={editingCategory}
+                      onChange={(event) => setEditingCategory(event.target.value)}
                     >
-                      {!['Hero Background Slideshow', 'LED & AV Slideshow', 'general'].includes(item.category) && (
-                        <option value={item.category}>{item.category}</option>
+                      {mediaCategories.map(({ label, value }) => (
+                        <option value={value} key={value}>{label}</option>
+                      ))}
+                      {!mediaCategories.some(({ value }) => value === item.category) && (
+                        <option value={item.category}>{categoryLabel(item.category)}</option>
                       )}
-                      <option value="Hero Background Slideshow">Homepage slideshow</option>
-                      <option value="LED & AV Slideshow">LED &amp; AV and homepage slideshows</option>
-                      <option value="general">Media library only</option>
                     </select>
                   </label>
+                  {editingCategory !== clientLogoCategory && (
+                    <label className="admin-checkbox-label">
+                      <input
+                        name="showOnHomepage"
+                        type="checkbox"
+                        value="true"
+                        defaultChecked={item.showOnHomepage}
+                      />
+                      Include in homepage slideshow
+                    </label>
+                  )}
                   <div className="admin-actions">
                     <button className="admin-button is-primary" type="submit" disabled={busy}>Save details</button>
-                    <button className="admin-button is-quiet" type="button" onClick={() => setEditingId('')}>Cancel</button>
+                    <button className="admin-button is-quiet" type="button" onClick={() => {
+                      setEditingId('')
+                      setEditingCategory('')
+                    }}>Cancel</button>
                   </div>
                 </form>
               )}
               <div className="admin-actions">
                 {!item.isBuiltIn && (
-                  <button className="admin-button is-quiet" type="button" onClick={() => setEditingId(item.id)}>
+                  <button className="admin-button is-quiet" type="button" onClick={() => {
+                    setEditingId(item.id)
+                    setEditingCategory(item.category)
+                  }}>
                     Edit details
                   </button>
                 )}
@@ -472,7 +536,8 @@ function MediaLibrary({
               </div>
             </article>
           ))}
-        </div>
+          </div>
+        </>
       ) : <p className="admin-empty">No uploaded images yet.</p>}
     </section>
   )
@@ -516,6 +581,10 @@ function WebsiteAppearance({ appearance, onChange, onSave, busy }) {
     ...appearance,
     pages: { ...appearance.pages, [key]: mode },
   })
+  const updateVisibility = (key, visible) => onChange({
+    ...appearance,
+    visibility: { ...appearance.visibility, [key]: visible },
+  })
 
   useEffect(() => {
     const dialog = confirmationRef.current
@@ -542,6 +611,28 @@ function WebsiteAppearance({ appearance, onChange, onSave, busy }) {
         Night mode is the default. Choose a site-wide mode, then set any page or homepage section
         to a different mode when needed.
       </p>
+      <fieldset className="admin-appearance-visibility">
+        <legend>Show or hide pages and sections</legend>
+        <p className="admin-help">
+          Turn a section off to remove it from the public homepage and navigation. Each switch works
+          independently; Home controls the hero section.
+        </p>
+        <div className="admin-appearance-visibility-list">
+          {appearanceVisibilityTargets.map(({ key, label }) => (
+            <label className="admin-appearance-visibility-row" key={key}>
+              <span>
+                <strong>{label}</strong>
+                <small>{resolvePageVisibility(appearance, key) ? 'Visible to visitors' : 'Hidden from visitors'}</small>
+              </span>
+              <input
+                type="checkbox"
+                checked={resolvePageVisibility(appearance, key)}
+                onChange={(event) => updateVisibility(key, event.target.checked)}
+              />
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <label className="admin-appearance-default">
         Site-wide default
         <select
@@ -557,11 +648,9 @@ function WebsiteAppearance({ appearance, onChange, onSave, busy }) {
           <label className="admin-appearance-row" key={key}>
             <span>
               <strong>{label}</strong>
-              <small>{key === 'project'
-                ? 'Applies to every project detail page.'
-                : parentKey
-                  ? 'Overrides the Home page mode for this section.'
-                  : 'Inherits the site-wide default unless changed.'}</small>
+              <small>{parentKey
+                ? 'Overrides the Home page mode for this section.'
+                : 'Inherits the site-wide default unless changed.'}</small>
             </span>
             <select
               aria-label={`${label} theme`}
@@ -1190,7 +1279,7 @@ export default function AdminApp() {
         if (view === 'overview') {
           const result = await request('/admin/overview')
           if (active) setCounts(result.counts)
-        } else if (['services', 'projects', 'posts', 'testimonials', 'clients'].includes(view)) {
+        } else if (['services', 'posts', 'testimonials', 'clients'].includes(view)) {
           const result = await request(`/admin/content?type=${encodeURIComponent(view)}`)
           if (active) setRecords(result.records)
         } else if (view === 'media') {
@@ -1498,7 +1587,8 @@ export default function AdminApp() {
     )
   }
 
-  const currentLabel = sections.find((section) => section.key === view)?.label || 'Dashboard'
+  const currentLabel = sections.find((section) => section.key === view)?.label
+    || (view === 'clients' ? 'Client logo details' : 'Dashboard')
   const pageTitle = editor && view === editor.type
     ? `${editor.id ? 'Edit' : 'New'} ${entrySingulars[editor.type]}`
     : currentLabel
@@ -1506,7 +1596,7 @@ export default function AdminApp() {
     <div className="admin-layout" data-theme={theme}>
       <aside className="admin-sidebar">
         <a className="admin-brand" href={`${import.meta.env.BASE_URL}`}>
-          <img src={`${import.meta.env.BASE_URL}logo2.png`} alt="Revolution Events" />
+          <img src={`${import.meta.env.BASE_URL}${theme === 'light' ? 'logo2-light.png' : 'logo2.png'}`} alt="Revolution Events" />
         </a>
         <p className="admin-sidebar-label">Workspace</p>
         <nav aria-label="Admin navigation">
@@ -1562,7 +1652,7 @@ export default function AdminApp() {
                   : `Back to ${currentLabel}`}
               </button>
             )}
-            {!editor && ['services', 'projects', 'posts', 'testimonials', 'clients'].includes(view) && (
+            {!editor && ['services', 'posts', 'testimonials'].includes(view) && (
               <button
                 className="admin-button is-primary"
                 type="button"
@@ -1603,7 +1693,7 @@ export default function AdminApp() {
           </section>
         )}
 
-        {['services', 'projects', 'posts', 'testimonials', 'clients'].includes(view) && (
+        {['services', 'posts', 'testimonials', 'clients'].includes(view) && (
           <>
             {editor ? (
               <ContentEditor
@@ -1619,6 +1709,11 @@ export default function AdminApp() {
               />
             ) : (
               <section className="admin-panel">
+                {view === 'clients' && (
+                  <p className="admin-help">
+                    These existing logo entries are kept for reference. Add and manage new client logos in Media library.
+                  </p>
+                )}
                 <div className="admin-panel-heading">
                   <div>
                     <p className="eyebrow">Entries</p>

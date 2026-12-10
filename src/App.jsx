@@ -3,13 +3,13 @@ import './styles/revolution.css'
 import AdminApp from './admin/AdminApp.jsx'
 import {
   clients as defaultClients,
-  projects as defaultProjects,
   services as defaultServices,
-  slugify,
 } from './data/defaultContent.js'
+import { galleryCategories } from './data/gallery.js'
 import SeasonalDecorations from './components/SeasonalDecorations.jsx'
 import {
   defaultWebsiteAppearance,
+  resolvePageVisibility,
   resolvePageTheme,
   websiteAppearanceUpdateKey,
 } from './data/appearance.js'
@@ -21,22 +21,16 @@ const asset = (filename) => {
 }
 
 const navigation = [
-  { label: 'Home', href: '#home' },
-  { label: 'About', href: '#about' },
-  { label: 'Services', href: '#services' },
-  { label: 'Our work', href: '#work' },
-  { label: 'LED & AV', href: '#led-av' },
-  { label: 'Insights', href: '#insights' },
-  { label: 'Contact', href: '#contact' },
+  { key: 'home', label: 'Home', href: '#home' },
+  { key: 'about', label: 'About', href: '#about' },
+  { key: 'services', label: 'Services', href: '#services' },
+  { key: 'work', label: 'Our work', href: '#work' },
+  { key: 'ledAv', label: 'LED & AV', href: '#led-av' },
+  { key: 'insights', label: 'Insights', href: '#insights' },
+  { key: 'contact', label: 'Contact', href: '#contact' },
 ]
 
-const filters = [
-  { label: 'All work', value: 'all' },
-  { label: 'Stage & AV', value: 'stage' },
-  { label: 'Projection', value: 'projection' },
-  { label: 'Pyrotechnics', value: 'pyrotechnics' },
-  { label: 'Venues & effects', value: 'venues-effects' },
-]
+const filters = [{ label: 'All work', value: 'all' }, ...galleryCategories]
 const baseUrl = import.meta.env.BASE_URL
 const canonicalOrigin = 'https://revolutionevents.co.tz'
 const servicePriority = new Map([
@@ -147,12 +141,15 @@ function SectionIntro({ id, eyebrow, title, description }) {
   )
 }
 
-function Header({ isSubpage = false, theme = 'night' }) {
+function Header({ isSubpage = false, theme = 'night', appearance = defaultWebsiteAppearance }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [activeSection, setActiveSection] = useState('home')
+  const visibility = appearance.visibility || defaultWebsiteAppearance.visibility
+  const visibleNavigation = navigation.filter(({ key }) => visibility[key] !== false)
 
   useEffect(() => {
     const sections = navigation
+      .filter(({ key }) => visibility[key] !== false)
       .map(({ href }) => document.querySelector(href))
       .filter(Boolean)
 
@@ -168,7 +165,7 @@ function Header({ isSubpage = false, theme = 'night' }) {
 
     sections.forEach((section) => observer.observe(section))
     return () => observer.disconnect()
-  }, [])
+  }, [visibility])
 
   useEffect(() => {
     if (!menuOpen) return undefined
@@ -183,46 +180,52 @@ function Header({ isSubpage = false, theme = 'night' }) {
 
   const closeMenu = () => setMenuOpen(false)
   const sectionLink = (href) => isSubpage ? `${baseUrl}${href}` : href
+  const homeHref = resolvePageVisibility(appearance, 'home')
+    ? '#home'
+    : visibleNavigation[0]?.href || '#main-content'
 
   return (
     <header className="site-header" data-theme={theme}>
-      <a className="brand" href={sectionLink('#home')} onClick={closeMenu} aria-label="Revolution Events home">
-        <img src={asset('logo2.png')} alt="Revolution Events" width="184" height="58" />
+      <a className="brand" href={sectionLink(homeHref)} onClick={closeMenu} aria-label="Revolution Events home">
+        <img src={asset(theme === 'light' ? 'logo2-light.png' : 'logo2.png')} alt="Revolution Events" width="184" height="58" />
       </a>
 
-      <button
-        className={`menu-toggle${menuOpen ? ' is-open' : ''}`}
-        type="button"
-        aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
-        aria-expanded={menuOpen}
-        aria-controls="primary-navigation"
-        onClick={() => setMenuOpen((open) => !open)}
-      >
-        <span />
-        <span />
-        <span />
-      </button>
-
-      <nav
-        className={`primary-navigation${menuOpen ? ' is-open' : ''}`}
-        id="primary-navigation"
-        aria-label="Main navigation"
-      >
-        {navigation.map(({ label, href }) => {
-          const sectionId = href.slice(1)
-          return (
-            <a
-              key={href}
-              href={sectionLink(href)}
-              className={activeSection === sectionId ? 'is-active' : ''}
-              aria-current={activeSection === sectionId ? 'location' : undefined}
-              onClick={closeMenu}
-            >
-              {label}
-            </a>
-          )
-        })}
-      </nav>
+      {visibleNavigation.length > 0 && (
+        <>
+          <button
+            className={`menu-toggle${menuOpen ? ' is-open' : ''}`}
+            type="button"
+            aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-expanded={menuOpen}
+            aria-controls="primary-navigation"
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            <span />
+            <span />
+            <span />
+          </button>
+          <nav
+            className={`primary-navigation${menuOpen ? ' is-open' : ''}`}
+            id="primary-navigation"
+            aria-label="Main navigation"
+          >
+            {visibleNavigation.map(({ label, href }) => {
+              const sectionId = href.slice(1)
+              return (
+                <a
+                  key={href}
+                  href={sectionLink(href)}
+                  className={activeSection === sectionId ? 'is-active' : ''}
+                  aria-current={activeSection === sectionId ? 'location' : undefined}
+                  onClick={closeMenu}
+                >
+                  {label}
+                </a>
+              )
+            })}
+          </nav>
+        </>
+      )}
     </header>
   )
 }
@@ -542,7 +545,7 @@ function NewYearCountdown({ endDate }) {
   )
 }
 
-function Hero({ images, theme, seasonalExperience }) {
+function Hero({ images, theme, seasonalExperience, visibility }) {
   const defaultImages = [
     { id: 'hero-festival', url: asset('stadium-festival-night.jpg') },
     { id: 'hero-led', url: asset('high-definition-led-screens.jpg') },
@@ -577,27 +580,35 @@ function Hero({ images, theme, seasonalExperience }) {
           We design, produce and deliver extraordinary experiences for brands,
           corporations and institutions across Tanzania and beyond.
         </p>
-        <div className="hero-actions">
-          <a className="button button-primary" href="#contact">
-            Start a project <span aria-hidden="true">↗</span>
-          </a>
-          <a className="button button-outline" href="#work">
-            Explore our work <span aria-hidden="true">↓</span>
-          </a>
-        </div>
+        {(visibility.contact || visibility.work) && (
+          <div className="hero-actions">
+            {visibility.contact && (
+              <a className="button button-primary" href="#contact">
+                Start a project <span aria-hidden="true">↗</span>
+              </a>
+            )}
+            {visibility.work && (
+              <a className="button button-outline" href="#work">
+                Explore our work <span aria-hidden="true">↓</span>
+              </a>
+            )}
+          </div>
+        )}
         {seasonalExperience?.showCountdown && seasonalExperience.type === 'new-year' && (
           <NewYearCountdown endDate={seasonalExperience.endDate} />
         )}
       </div>
       <p className="hero-caption">Creative production · Visual technology · Live experiences</p>
-      <a className="hero-scroll" href="#about" aria-label="Scroll to About">
-        <span />
-      </a>
+      {visibility.about && (
+        <a className="hero-scroll" href="#about" aria-label="Scroll to About">
+          <span />
+        </a>
+      )}
     </section>
   )
 }
 
-function About({ theme }) {
+function About({ theme, showServices }) {
   return (
     <section className="about-section section-pad" id="about" data-theme={theme}>
       <div className="page-shell about-layout">
@@ -613,9 +624,11 @@ function About({ theme }) {
             leave a lasting impression.
           </p>
           <p className="about-quote">Creative thinking. Technical precision.</p>
-          <a className="text-link" href="#services">
-            Discover what we do <span aria-hidden="true">↗</span>
-          </a>
+          {showServices && (
+            <a className="text-link" href="#services">
+              Discover what we do <span aria-hidden="true">↗</span>
+            </a>
+          )}
         </div>
       </div>
       <div className="about-pillars page-shell" aria-label="Our approach">
@@ -676,7 +689,7 @@ function Services({ services, theme }) {
   )
 }
 
-function Technology({ services, projects, images, theme }) {
+function Technology({ services, images, theme, showWork }) {
   const ledService = services.find((service) => /led|av/i.test(service.title))
   const ledServiceImages = ledService?.image
     ? [{
@@ -689,21 +702,8 @@ function Technology({ services, projects, images, theme }) {
       url: 'high-definition-led-screens.jpg',
       alt: 'LED screen installation',
     }]
-  const projectImages = projects
-    .filter((project) => (
-      project.category === 'stage'
-      || /\b(?:led|av|stage|screen)\b/i.test(
-        `${project.data?.type || project.type || ''} ${project.title || ''} ${project.alt || project.data?.alt || ''}`,
-      )
-    ))
-    .map((project) => ({
-      id: project.id || project.slug || project.title,
-      url: project.image,
-      alt: project.alt || project.data?.alt,
-    }))
   const allImages = [
     ...ledServiceImages,
-    ...projectImages,
     ...images,
   ]
   const seenImageUrls = new Set()
@@ -727,19 +727,17 @@ function Technology({ services, projects, images, theme }) {
         <p className="technology-note">
           Equipment specifications and availability are confirmed for each brief.
         </p>
-        <a className="text-link" href="#work">Explore our gallery <span aria-hidden="true">↗</span></a>
+        {showWork && (
+          <a className="text-link" href="#work">Explore our gallery <span aria-hidden="true">↗</span></a>
+        )}
       </div>
     </section>
   )
 }
 
-function Work({ projects, theme }) {
+function Work({ images, theme }) {
   const [filter, setFilter] = useState('all')
-  const shownProjects = projects.filter((project) => {
-    if (filter === 'all') return true
-    if (filter === 'venues-effects') return ['venues', 'effects'].includes(project.category)
-    return project.category === filter
-  })
+  const shownImages = images.filter((image) => filter === 'all' || image.category === filter)
 
   return (
     <section className="work-section section-pad" id="work" data-theme={theme}>
@@ -747,7 +745,7 @@ function Work({ projects, theme }) {
         <SectionIntro
           eyebrow="Our work"
           title="Made for the moment."
-          description="A selection of production imagery from the existing project library. Project details are shared only when confirmed."
+          description="Browse moments from our events and productions, organized by category."
         />
         <div className="work-filters" role="group" aria-label="Filter work by category">
           {filters.map(({ label, value }) => (
@@ -762,33 +760,28 @@ function Work({ projects, theme }) {
             </button>
           ))}
         </div>
-        <div className="work-grid" aria-live="polite">
-          {shownProjects.map((project) => {
-            const slug = project.slug || slugify(project.title)
-            return (
-              <article className="work-card" key={project.id || project.image}>
-                <a className="work-card-link" href={`${baseUrl}work/${encodeURIComponent(slug)}`}>
-                  <div className="work-image">
-                    {project.image && (
-                      <img
-                        src={asset(project.image)}
-                        alt={project.alt || ''}
-                        loading="lazy"
-                        width="900"
-                        height="650"
-                      />
-                    )}
-                  </div>
-                  <div className="work-caption">
-                    <p className="work-type">{project.data?.type || project.type}</p>
-                    <h3>{project.title}</h3>
-                    <span className="work-card-cta">View project <span aria-hidden="true">↗</span></span>
-                  </div>
-                </a>
-              </article>
-            )
-          })}
-        </div>
+        {shownImages.length ? (
+          <div className="work-grid" aria-live="polite">
+            {shownImages.map((image) => (
+              <figure className="work-card" key={image.id}>
+                <div className="work-image">
+                  <img
+                    src={asset(image.url)}
+                    alt={image.altText || image.caption || ''}
+                    loading="lazy"
+                    width="900"
+                    height="650"
+                  />
+                </div>
+                {image.caption && <figcaption className="work-caption">{image.caption}</figcaption>}
+              </figure>
+            ))}
+          </div>
+        ) : (
+          <p className="gallery-empty" role="status">
+            {images.length ? 'No photos in this category yet.' : 'Gallery photos will appear here as they are uploaded.'}
+          </p>
+        )}
       </div>
     </section>
   )
@@ -1028,7 +1021,7 @@ function Contact({ services, theme }) {
             the conversation directly.
           </p>
           <div className="contact-details">
-            <a href="mailto:info@revolutionevents.co.tz">info@revolutionevents.co.tz</a>
+            <a href="mailto:revolutioneventstzltd@gmail.com">revolutioneventstzltd@gmail.com</a>
             <a href="tel:+255699846887">+255 699 846 887</a>
             <a href="tel:+255760838487">+255 760 838 487</a>
             <span>Dar es Salaam, Tanzania</span>
@@ -1104,37 +1097,49 @@ function Contact({ services, theme }) {
   )
 }
 
-function Footer({ isSubpage = false, theme = 'night' }) {
+function Footer({
+  isSubpage = false,
+  theme = 'night',
+  appearance = defaultWebsiteAppearance,
+}) {
   const sectionLink = (href) => isSubpage ? `${baseUrl}${href}` : href
+  const visibleNavigation = navigation.filter(({ key }) => resolvePageVisibility(appearance, key))
+  const homeHref = resolvePageVisibility(appearance, 'home')
+    ? '#home'
+    : visibleNavigation[0]?.href || '#main-content'
 
   return (
     <footer className="site-footer" data-theme={theme}>
       <div className="page-shell footer-main">
         <div className="footer-brand">
-          <a className="brand" href={sectionLink('#home')} aria-label="Revolution Events home">
-            <img src={asset('logo2.png')} alt="Revolution Events" width="184" height="58" />
+          <a className="brand" href={sectionLink(homeHref)} aria-label="Revolution Events home">
+            <img src={asset(theme === 'light' ? 'logo2-light.png' : 'logo2.png')} alt="Revolution Events" width="184" height="58" />
           </a>
           <p>Beyond events. We engineer experiences.</p>
         </div>
-        <div className="footer-links">
-          <p className="eyebrow">Explore</p>
-          {navigation.map(({ label, href }) => (
-            <a href={sectionLink(href)} key={href}>{label}</a>
-          ))}
-          <a href={`${baseUrl}privacy`}>Privacy policy</a>
-        </div>
-        <div className="footer-contact">
-          <p className="eyebrow">Contact</p>
-          <a href="mailto:info@revolutionevents.co.tz">info@revolutionevents.co.tz</a>
-          <a href="tel:+255699846887">+255 699 846 887</a>
-          <a href="tel:+255760838487">+255 760 838 487</a>
-          <span>Dar es Salaam, Tanzania</span>
-        </div>
+        {(visibleNavigation.length > 0) && (
+          <div className="footer-links">
+            <p className="eyebrow">Explore</p>
+            {visibleNavigation.map(({ label, href }) => (
+              <a href={sectionLink(href)} key={href}>{label}</a>
+            ))}
+            <a href={`${baseUrl}privacy`}>Privacy policy</a>
+          </div>
+        )}
+        {resolvePageVisibility(appearance, 'contact') && (
+          <div className="footer-contact">
+            <p className="eyebrow">Contact</p>
+            <a href="mailto:revolutioneventstzltd@gmail.com">revolutioneventstzltd@gmail.com</a>
+            <a href="tel:+255699846887">+255 699 846 887</a>
+            <a href="tel:+255760838487">+255 760 838 487</a>
+            <span>Dar es Salaam, Tanzania</span>
+          </div>
+        )}
       </div>
       <div className="footer-bottom">
         <div className="page-shell">
           <span>© {new Date().getFullYear()} Revolution Events Ltd.</span>
-          <a href={sectionLink('#home')}>Back to top ↑</a>
+          <a href={sectionLink(homeHref)}>Back to top ↑</a>
         </div>
       </div>
     </footer>
@@ -1168,8 +1173,6 @@ export default function App() {
   const path = window.location.pathname.slice(basePath.length).replace(/^\/+|\/+$/g, '')
   if (path === 'admin') return <AdminApp />
   if (path === 'privacy') return <PrivacyPage />
-  const projectMatch = path.match(/^work\/([^/]+)$/)
-  if (projectMatch) return <ProjectPage slug={projectMatch[1]} />
 
   return <PublicWebsite />
 }
@@ -1185,16 +1188,11 @@ function PrivacyPage() {
 
   return (
     <div className="public-site" data-theme={appearance.defaultTheme}>
-      <Header isSubpage theme={theme} />
+      <Header isSubpage theme={theme} appearance={appearance} />
       <main className="legal-page section-pad" data-theme={theme}>
         <div className="page-shell legal-content">
           <p className="eyebrow">Privacy</p>
           <h1>Privacy policy</h1>
-          <p className="legal-review-note">
-            Draft for review before production launch. Hosting location and formal data-retention
-            periods have not yet been confirmed.
-          </p>
-          <p>This draft has not yet been approved for publication.</p>
           <h2>Information we collect</h2>
           <p>
             If you submit an event enquiry, we collect the details you provide, such as your name,
@@ -1232,104 +1230,20 @@ function PrivacyPage() {
           </p>
           <h2>Contact</h2>
           <p>
-            For privacy questions, email <a href="mailto:info@revolutionevents.co.tz">
-              info@revolutionevents.co.tz
+            For privacy questions, email <a href="mailto:revolutioneventstzltd@gmail.com">
+              revolutioneventstzltd@gmail.com
             </a>.
           </p>
         </div>
       </main>
-      <Footer isSubpage theme={theme} />
-    </div>
-  )
-}
-
-function ProjectPage({ slug }) {
-  const appearance = useWebsiteAppearance()
-  const theme = resolvePageTheme(appearance, 'project')
-  const bundledProject = defaultProjects.find((project, index) => (
-    slug === slugify(project.title) || slug === `${slugify(project.title)}-${index + 1}`
-  ))
-  const [project, setProject] = useState(null)
-  const [connectionState, setConnectionState] = useState('loading')
-  const projectTitle = project?.title || bundledProject?.title || 'Project'
-  const description = project?.description
-    || project?.excerpt
-    || 'A Revolution Events production project.'
-
-  usePageMetadata(
-    `${projectTitle} | Revolution Events`,
-    description,
-    `work/${encodeURIComponent(slug)}`,
-  )
-
-  useEffect(() => {
-    let active = true
-    fetch(`${baseUrl}api/public/content`)
-      .then(async (response) => {
-        if (!response.ok) throw new Error('Could not load published project details.')
-        return response.json()
-      })
-      .then((publishedContent) => {
-        if (!active) return
-        const foundProject = publishedContent.projects.find((item) => item.slug === slug)
-        setProject(foundProject || null)
-        setConnectionState(foundProject ? 'connected' : 'not-found')
-      })
-      .catch((error) => {
-        if (!active) return
-        console.error('Published project could not be loaded:', error)
-        setProject(bundledProject || null)
-        setConnectionState('offline')
-      })
-    return () => { active = false }
-  }, [bundledProject, slug])
-
-  if (connectionState === 'not-found' || (!project && connectionState !== 'loading')) {
-    return (
-      <div className="public-site" data-theme={appearance.defaultTheme}>
-        <Header isSubpage theme={theme} />
-        <main className="legal-page section-pad" data-theme={theme}>
-          <div className="page-shell legal-content">
-            <p className="eyebrow">Project</p>
-            <h1>Project not found</h1>
-            <p>This project may have been removed or is not currently published.</p>
-            <a className="text-link" href={`${baseUrl}#work`}>Return to our work</a>
-          </div>
-        </main>
-        <Footer isSubpage theme={theme} />
-      </div>
-    )
-  }
-
-  return (
-    <div className="public-site" data-theme={appearance.defaultTheme}>
-      <Header isSubpage theme={theme} />
-      <main className="project-page section-pad" data-theme={theme}>
-        <div className="page-shell">
-          <p className="eyebrow">{project?.data?.type || project?.type || 'Our work'}</p>
-          <h1>{projectTitle}</h1>
-          {connectionState === 'offline' && (
-            <p className="content-connectivity-note" role="status">
-              The project service is unavailable. Showing bundled project information.
-            </p>
-          )}
-          {project?.image && (
-            <img className="project-feature-image" src={asset(project.image)} alt={project.alt || ''} />
-          )}
-          <div className="project-description">
-            <p>{description}</p>
-            {project?.body && <p>{project.body}</p>}
-            <p>For more information about a similar production, please <a href={`${baseUrl}#contact`}>contact our team</a>.</p>
-          </div>
-        </div>
-      </main>
-      <Footer isSubpage theme={theme} />
+      <Footer isSubpage theme={theme} appearance={appearance} />
     </div>
   )
 }
 
 function PublicWebsite() {
   const appearance = useWebsiteAppearance()
+  const visibility = appearance.visibility || defaultWebsiteAppearance.visibility
   const homeTheme = resolvePageTheme(appearance, 'home')
   usePageMetadata(
     'Revolution Events — We Engineer Experiences',
@@ -1337,8 +1251,8 @@ function PublicWebsite() {
   )
   const [content, setContent] = useState({
     services: defaultServices,
-    projects: defaultProjects,
     clients: defaultClients,
+    galleryImages: [],
     heroImages: [],
     ledAvImages: [],
     seasonalExperience: null,
@@ -1358,8 +1272,8 @@ function PublicWebsite() {
         if (!active) return
         setContent({
           services: publishedContent.services,
-          projects: publishedContent.projects,
           clients: publishedContent.clients,
+          galleryImages: publishedContent.galleryImages || [],
           heroImages: publishedContent.heroImages || [],
           ledAvImages: publishedContent.ledAvImages || [],
           seasonalExperience: publishedContent.seasonalExperience || null,
@@ -1414,36 +1328,54 @@ function PublicWebsite() {
   return (
     <div className="public-site" data-theme={appearance.defaultTheme}>
       <a className="skip-link" href="#main-content">Skip to content</a>
-      <Header theme={homeTheme} />
+      <Header theme={homeTheme} appearance={appearance} />
       {connectionState === 'offline' && (
         <p className="content-connectivity-note" role="status">
           The live content service is unavailable. The bundled website content is shown instead.
         </p>
       )}
       <main id="main-content" data-theme={homeTheme}>
-        <Hero
-          images={content.heroImages}
-          theme={resolvePageTheme(appearance, 'home')}
-          seasonalExperience={content.seasonalExperience}
-        />
-        <About theme={resolvePageTheme(appearance, 'about', homeTheme)} />
-        <Services services={content.services} theme={resolvePageTheme(appearance, 'services', homeTheme)} />
-        <Technology
-          services={content.services}
-          projects={content.projects}
-          images={content.ledAvImages}
-          theme={resolvePageTheme(appearance, 'ledAv', homeTheme)}
-        />
-        <Work projects={content.projects} theme={resolvePageTheme(appearance, 'work', homeTheme)} />
+        {resolvePageVisibility(appearance, 'home') && (
+          <Hero
+            images={content.heroImages}
+            theme={resolvePageTheme(appearance, 'home')}
+            seasonalExperience={content.seasonalExperience}
+            visibility={visibility}
+          />
+        )}
+        {resolvePageVisibility(appearance, 'about') && (
+          <About
+            theme={resolvePageTheme(appearance, 'about', homeTheme)}
+            showServices={resolvePageVisibility(appearance, 'services')}
+          />
+        )}
+        {resolvePageVisibility(appearance, 'services') && (
+          <Services services={content.services} theme={resolvePageTheme(appearance, 'services', homeTheme)} />
+        )}
+        {resolvePageVisibility(appearance, 'ledAv') && (
+          <Technology
+            services={content.services}
+            images={content.ledAvImages}
+            theme={resolvePageTheme(appearance, 'ledAv', homeTheme)}
+            showWork={resolvePageVisibility(appearance, 'work')}
+          />
+        )}
+        {resolvePageVisibility(appearance, 'work') && (
+          <Work images={content.galleryImages} theme={resolvePageTheme(appearance, 'work', homeTheme)} />
+        )}
         <ClientMarks clients={content.clients} theme={resolvePageTheme(appearance, 'clients', homeTheme)} />
         <Testimonials
           testimonials={content.testimonials}
           theme={resolvePageTheme(appearance, 'testimonials', homeTheme)}
         />
-        <Insights posts={content.posts} theme={resolvePageTheme(appearance, 'insights', homeTheme)} />
-        <Contact services={content.services} theme={resolvePageTheme(appearance, 'contact', homeTheme)} />
+        {resolvePageVisibility(appearance, 'insights') && (
+          <Insights posts={content.posts} theme={resolvePageTheme(appearance, 'insights', homeTheme)} />
+        )}
+        {resolvePageVisibility(appearance, 'contact') && (
+          <Contact services={content.services} theme={resolvePageTheme(appearance, 'contact', homeTheme)} />
+        )}
       </main>
-      <Footer theme={homeTheme} />
+      <Footer theme={homeTheme} appearance={appearance} />
     </div>
   )
 }

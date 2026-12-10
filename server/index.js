@@ -10,7 +10,12 @@ import helmet from 'helmet'
 import multer from 'multer'
 import sharp from 'sharp'
 import nodemailer from 'nodemailer'
-import { appearancePageTargets, defaultWebsiteAppearance } from '../src/data/appearance.js'
+import {
+  appearancePageTargets,
+  appearanceVisibilityTargets,
+  defaultWebsiteAppearance,
+} from '../src/data/appearance.js'
+import { clientLogoCategory, galleryCategories } from '../src/data/gallery.js'
 import { contentTypes, slugify } from '../src/data/defaultContent.js'
 import {
   occasionTitles,
@@ -24,11 +29,11 @@ const currentDirectory = path.dirname(fileURLToPath(import.meta.url))
 const projectDirectory = path.resolve(currentDirectory, '..')
 const configuredBasePath = process.env.BASE_PATH || '/revolution_events'
 const basePath = configuredBasePath === '/' ? '' : configuredBasePath.replace(/\/+$/, '')
+const galleryCategoryValues = galleryCategories.map(({ value }) => value)
+const publicMediaCategoryValues = [...galleryCategoryValues, clientLogoCategory]
 const apiBasePath = `${basePath}/api`
 const staticBasePath = basePath || '/'
 const mediaDirectory = path.resolve(process.env.DATA_DIR || 'data', 'media')
-const heroSlideCategory = 'Hero Background Slideshow'
-const ledAvSlideCategory = 'LED & AV Slideshow'
 const appearanceSettingKey = 'website_appearance'
 const seasonalAnimationValues = new Set(seasonalAnimations.map(({ value }) => value))
 const seasonalOccasionValues = new Set(seasonalOccasionTypes.map(({ value }) => value))
@@ -266,7 +271,11 @@ function getWebsiteAppearance() {
   const stored = JSON.parse(setting.value_json)
   return {
     defaultTheme: stored.defaultTheme,
-    pages: { ...defaultWebsiteAppearance.pages, ...stored.pages },
+    pages: Object.fromEntries(appearancePageTargets.map(({ key }) => [
+      key,
+      stored.pages?.[key] ?? defaultWebsiteAppearance.pages[key],
+    ])),
+    visibility: { ...defaultWebsiteAppearance.visibility, ...stored.visibility },
   }
 }
 
@@ -286,7 +295,23 @@ function parseWebsiteAppearance(input) {
     }
     pages[key] = mode
   }
-  return { defaultTheme: input.defaultTheme, pages }
+  const visibilityInput = input.visibility === undefined ? {} : input.visibility
+  const validVisibilityKeys = new Set(appearanceVisibilityTargets.map(({ key }) => key))
+  if (
+    !isPlainObject(visibilityInput)
+    || Object.keys(visibilityInput).some((key) => !validVisibilityKeys.has(key))
+  ) {
+    throw new InputError('Appearance settings contain an unknown page visibility option.')
+  }
+  const visibility = {}
+  for (const { key } of appearanceVisibilityTargets) {
+    const enabled = visibilityInput[key] ?? true
+    if (typeof enabled !== 'boolean') {
+      throw new InputError(`Choose whether ${key} is visible on the public website.`)
+    }
+    visibility[key] = enabled
+  }
+  return { defaultTheme: input.defaultTheme, pages, visibility }
 }
 
 function tanzaniaToday() {
@@ -423,8 +448,7 @@ function getActiveSeasonalOccasion() {
 
 function homepageImages(occasion = getActiveSeasonalOccasion()) {
   const regularImages = getRows(
-    'SELECT * FROM media WHERE LOWER(TRIM(category)) IN (LOWER(?), LOWER(?)) ORDER BY created_at ASC, id ASC',
-    [heroSlideCategory, ledAvSlideCategory],
+    'SELECT * FROM media WHERE show_homepage = 1 ORDER BY created_at ASC, id ASC',
   ).map(mediaRecord)
   if (!occasion?.heroSlideshow || !occasion.images.length) return regularImages
   const existingIds = new Set(regularImages.map(({ id }) => id))
@@ -452,21 +476,20 @@ function mediaUrl(id) {
 }
 
 function mediaIsPublished(id) {
-  return getRows('SELECT data_json FROM content WHERE status = ?', ['published'])
+  return getRows(
+    `SELECT data_json FROM content WHERE status = ? AND type IN (${contentTypes.map(() => '?').join(', ')})`,
+    ['published', ...contentTypes],
+  )
     .some((row) => JSON.stringify(JSON.parse(row.data_json)).includes(id))
-}
-
-function mediaIsSlide(id, category) {
-  return Boolean(getRow(
-    'SELECT id FROM media WHERE id = ? AND LOWER(TRIM(category)) = LOWER(?)',
-    [id, category],
-  ))
 }
 
 function mediaIsPublic(id) {
   return mediaIsPublished(id)
-    || mediaIsSlide(id, heroSlideCategory)
-    || mediaIsSlide(id, ledAvSlideCategory)
+    || Boolean(getRow(
+      `SELECT id FROM media
+       WHERE id = ? AND (show_homepage = 1 OR category IN (${publicMediaCategoryValues.map(() => '?').join(', ')}))`,
+      [id, ...publicMediaCategoryValues],
+    ))
     || (() => {
       const occasion = getActiveSeasonalOccasion()
       return Boolean(occasion?.heroSlideshow && occasion.imageIds.includes(id))
@@ -487,12 +510,16 @@ function mediaRecord(row) {
     altText: row.alt_text,
     caption: row.caption,
     category: row.category,
+    showOnHomepage: row.show_homepage === 1,
     createdAt: row.created_at,
   }
 }
 
 function imageReferenceRecords() {
-  return getRows('SELECT id, type, title, data_json FROM content')
+  return getRows(
+    `SELECT id, type, title, data_json FROM content WHERE type IN (${contentTypes.map(() => '?').join(', ')})`,
+    contentTypes,
+  )
     .map(({ id, type, title, data_json }) => ({
       id,
       type,
@@ -513,14 +540,17 @@ function listBuiltInImages(records) {
   const publicDirectory = path.join(projectDirectory, 'public')
   return readdirSync(publicDirectory, { withFileTypes: true })
     .filter((entry) => entry.isFile() && imageExtensions.has(path.extname(entry.name).toLowerCase()))
-    .map((entry) => ({
-      id: `built-in:${entry.name}`,
-      url: `${basePath}/${encodeURIComponent(entry.name)}`,
-      originalName: entry.name,
-      category: 'Built-in website image',
-      isBuiltIn: true,
-      usedBy: contentImageReferences(entry.name, records),
-    }))
+    .map((entry) => {
+      const usedBy = contentImageReferences(entry.name, records)
+      return {
+        id: `built-in:${entry.name}`,
+        url: `${basePath}/${encodeURIComponent(entry.name)}`,
+        originalName: entry.name,
+        category: usedBy.some(({ type }) => type === 'clients') ? clientLogoCategory : 'Built-in website image',
+        isBuiltIn: true,
+        usedBy,
+      }
+    })
 }
 
 async function optimizeUploadedImage(file) {
@@ -555,15 +585,28 @@ api.get('/public/content', (_req, res) => {
   const activeOccasion = getActiveSeasonalOccasion()
   res.json({
     services: published('services'),
-    projects: published('projects'),
     posts: published('posts'),
     testimonials: published('testimonials'),
-    clients: published('clients'),
+    clients: [
+      ...published('clients'),
+      ...getRows('SELECT * FROM media WHERE category = ? ORDER BY created_at DESC, id DESC', [clientLogoCategory])
+        .map((row) => ({
+          id: row.id,
+          name: row.caption || path.parse(row.original_name).name,
+          image: mediaUrl(row.id),
+          alt: row.alt_text || row.caption || '',
+        })),
+    ],
+    galleryImages: getRows(
+      `SELECT * FROM media WHERE category IN (${galleryCategoryValues.map(() => '?').join(', ')})
+       ORDER BY created_at DESC, id DESC`,
+      galleryCategoryValues,
+    ).map(mediaRecord),
     heroImages: homepageImages(activeOccasion),
     seasonalExperience: publicSeasonalExperience(activeOccasion),
     ledAvImages: getRows(
-      'SELECT * FROM media WHERE LOWER(TRIM(category)) = LOWER(?) ORDER BY created_at ASC, id ASC',
-      [ledAvSlideCategory],
+      'SELECT * FROM media WHERE category = ? ORDER BY created_at ASC, id ASC',
+      [galleryCategories[0].value],
     ).map(mediaRecord),
   })
 })
@@ -620,7 +663,7 @@ api.post('/public/enquiries', enquiryLimiter, checkCsrf, asyncRoute(async (req, 
     try {
       await mailer.sendMail({
         from: process.env.SMTP_FROM,
-        to: process.env.ENQUIRY_TO || 'info@revolutionevents.co.tz',
+        to: process.env.ENQUIRY_TO || 'revolutioneventstzltd@gmail.com',
         replyTo: email,
         subject: `Website project enquiry from ${name}`,
         text: [
@@ -887,8 +930,14 @@ api.post('/admin/media', requireAdmin, checkCsrf, upload.single('file'), asyncRo
   const filename = `${id}.webp`
   const originalName = path.basename(req.file.originalname).slice(0, 160)
   const altText = text(req.body.altText || '', 'Alt text', 300)
-  const caption = text(req.body.caption || '', 'Caption', 300)
-  const category = text(req.body.category || 'general', 'Category', 60) || 'general'
+  const category = text(req.body.category || galleryCategories[0].value, 'Category', 60) || galleryCategories[0].value
+  const caption = text(req.body.caption || '', 'Caption', 300, {
+    required: category === clientLogoCategory,
+  })
+  if (req.body.showOnHomepage !== undefined && !['true', 'false'].includes(req.body.showOnHomepage)) {
+    throw new InputError('Homepage slideshow visibility must be true or false.')
+  }
+  const showOnHomepage = category !== clientLogoCategory && req.body.showOnHomepage === 'true'
   mkdirSync(mediaDirectory, { recursive: true })
   const filePath = path.join(mediaDirectory, filename)
   const createdAt = new Date().toISOString()
@@ -896,8 +945,8 @@ api.post('/admin/media', requireAdmin, checkCsrf, upload.single('file'), asyncRo
   writeFileSync(filePath, optimizedImage, { flag: 'wx' })
   try {
     run(
-      'INSERT INTO media (id, filename, original_name, mime_type, byte_size, alt_text, caption, category, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      [id, filename, originalName, 'image/webp', byteSize, altText, caption, category, createdAt],
+      'INSERT INTO media (id, filename, original_name, mime_type, byte_size, alt_text, caption, category, show_homepage, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [id, filename, originalName, 'image/webp', byteSize, altText, caption, category, showOnHomepage ? 1 : 0, createdAt],
     )
   } catch (error) {
     try {
@@ -916,6 +965,7 @@ api.post('/admin/media', requireAdmin, checkCsrf, upload.single('file'), asyncRo
       altText,
       caption,
       category,
+      showOnHomepage,
       createdAt,
     },
   })
@@ -941,12 +991,20 @@ api.patch('/admin/media/:id', requireAdmin, checkCsrf, (req, res) => {
   if (!existing) return res.status(404).json({ error: 'Media record not found.' })
   try {
     const altText = text(req.body.altText ?? existing.alt_text, 'Alt text', 300)
-    const caption = text(req.body.caption ?? existing.caption, 'Caption', 300)
     const category = text(req.body.category ?? existing.category, 'Category', 60)
-    run('UPDATE media SET alt_text = ?, caption = ?, category = ? WHERE id = ?', [
+    const caption = text(req.body.caption ?? existing.caption, 'Caption', 300, {
+      required: category === clientLogoCategory,
+    })
+    if (req.body.showOnHomepage !== undefined && typeof req.body.showOnHomepage !== 'boolean') {
+      throw new InputError('Homepage slideshow visibility must be true or false.')
+    }
+    const requestedShowOnHomepage = req.body.showOnHomepage ?? (existing.show_homepage === 1)
+    const showOnHomepage = category !== clientLogoCategory && requestedShowOnHomepage
+    run('UPDATE media SET alt_text = ?, caption = ?, category = ?, show_homepage = ? WHERE id = ?', [
       altText,
       caption,
       category,
+      showOnHomepage ? 1 : 0,
       existing.id,
     ])
     res.json({
@@ -955,6 +1013,7 @@ api.patch('/admin/media/:id', requireAdmin, checkCsrf, (req, res) => {
         alt_text: altText,
         caption,
         category,
+        show_homepage: showOnHomepage ? 1 : 0,
       }),
     })
   } catch (error) {
@@ -1054,10 +1113,7 @@ function sendRobots(_req, res) {
 }
 
 function sendSitemap(_req, res) {
-  const projectSlugs = getRows(
-    "SELECT slug FROM content WHERE type = 'projects' AND status = 'published' ORDER BY rowid",
-  ).map(({ slug }) => `/work/${encodeURIComponent(slug)}`)
-  const pages = ['/', '/privacy', ...projectSlugs]
+  const pages = ['/', '/privacy']
   const xml = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
@@ -1080,7 +1136,7 @@ function sendFrontend(_req, res) {
 
 app.get(staticBasePath, sendFrontend)
 const escapedBasePath = basePath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-app.get(new RegExp(`^${escapedBasePath}/(?:admin|privacy|work/[^/]+)/?$`), sendFrontend)
+app.get(new RegExp(`^${escapedBasePath}/(?:admin|privacy)/?$`), sendFrontend)
 
 app.use((error, req, res, next) => {
   if (error instanceof InputError) return res.status(error.statusCode).json({ error: error.message })

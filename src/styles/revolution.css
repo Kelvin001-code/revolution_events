@@ -996,6 +996,7 @@ img {
 
 .work-card {
   min-width: 0;
+  margin: 0;
 }
 
 .work-image {
@@ -1006,6 +1007,9 @@ img {
 
 .work-caption {
   padding: 12px 0 4px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
 }
 
 .work-type {
@@ -1524,28 +1528,12 @@ img {
   color: var(--red-light);
 }
 
-.work-card-link {
-  display: block;
-  color: inherit;
-}
-
-.work-card-link:hover .work-caption h3,
-.work-card-link:focus-visible .work-caption h3 {
-  color: var(--red-light);
-}
-
-.work-card-cta {
-  display: inline-flex;
-  gap: 7px;
-  margin-top: 10px;
+.gallery-empty {
   color: var(--muted);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-size: 14px;
 }
 
-.legal-page,
-.project-page {
+.legal-page {
   min-height: 60vh;
   background: var(--charcoal);
 }
@@ -1554,8 +1542,7 @@ img {
   max-width: 860px;
 }
 
-.legal-content h1,
-.project-page h1 {
+.legal-content h1 {
   margin: 0 0 28px;
   font-family: var(--font-display);
   font-size: clamp(48px, 8vw, 88px);
@@ -1572,15 +1559,13 @@ img {
   text-transform: uppercase;
 }
 
-.legal-content p,
-.project-description p {
+.legal-content p {
   color: var(--text-secondary);
   font-size: 15px;
   line-height: 1.8;
 }
 
-.legal-content a,
-.project-description a {
+.legal-content a {
   color: var(--red-light);
 }
 
@@ -1588,22 +1573,6 @@ img {
   padding: 14px 18px;
   border-left: 2px solid var(--red);
   background: rgba(208, 16, 32, 0.08);
-}
-
-.project-page h1 {
-  max-width: 900px;
-}
-
-.project-feature-image {
-  display: block;
-  width: 100%;
-  max-height: 680px;
-  margin: 36px 0;
-  object-fit: cover;
-}
-
-.project-description {
-  max-width: 760px;
 }
 
 @media (max-width: 1080px) {

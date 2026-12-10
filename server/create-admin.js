@@ -4,6 +4,7 @@ import { createInterface } from 'node:readline/promises'
 import { stdin, stdout } from 'node:process'
 import { initializeDatabase, getRow, run } from './database.js'
 import { hashPassword, isStrongPassword } from './passwords.js'
+import { primaryAdminEmail } from '../src/data/admin.js'
 
 function readHiddenPassword() {
   if (!stdin.isTTY || typeof stdin.setRawMode !== 'function') {
@@ -53,7 +54,8 @@ const prompts = createInterface({ input: stdin, output: stdout })
 
 try {
   await initializeDatabase()
-  const email = (await prompts.question('Admin email: ')).trim().toLowerCase()
+  const emailInput = await prompts.question(`Admin email [${primaryAdminEmail}]: `)
+  const email = emailInput.trim().toLowerCase() || primaryAdminEmail
   prompts.close()
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
     throw new Error('Enter a valid email address.')

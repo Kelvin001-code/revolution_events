@@ -66,7 +66,7 @@ function Contact() {
                 <div className="cid-icon">✉️</div>
                 <div>
                   <span className="cid-lbl">Email</span>
-                  <span className="cid-val">info@revolutionevents.co.tz</span>
+                  <span className="cid-val">revolutioneventstzltd@gmail.com</span>
                 </div>
               </div>
             </div>

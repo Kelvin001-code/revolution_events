@@ -383,6 +383,56 @@
   max-width: 920px;
 }
 
+.admin-appearance-visibility {
+  margin: 22px 0;
+  padding: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.admin-appearance-visibility legend {
+  padding: 0 6px;
+  color: #ff7b82;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.admin-appearance-visibility > .admin-help {
+  margin-top: 0;
+}
+
+.admin-appearance-visibility-list {
+  display: grid;
+}
+
+.admin-appearance-visibility-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 12px 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  color: #e8e5df;
+  font-size: 13px;
+}
+
+.admin-appearance-visibility-row > span {
+  display: grid;
+  gap: 3px;
+}
+
+.admin-appearance-visibility-row small {
+  color: #aaa69e;
+  font-size: 11px;
+}
+
+.admin-appearance-visibility-row > input {
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: #d01020;
+  flex: 0 0 auto;
+}
+
 .admin-confirm-dialog {
   width: min(100% - 32px, 480px);
   max-width: 480px;
@@ -808,6 +858,45 @@
   justify-self: start;
 }
 
+.admin-upload-form .admin-checkbox-label,
+.admin-media-edit .admin-checkbox-label {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 10px;
+}
+
+.admin-upload-form .admin-checkbox-label input,
+.admin-media-edit .admin-checkbox-label input {
+  width: 18px;
+  min-height: 18px;
+  margin: 0;
+  padding: 0;
+  accent-color: #d01020;
+}
+
+.admin-media-category-filter {
+  display: grid;
+  max-width: 430px;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  margin-top: 24px;
+  color: #e8e5df;
+  font-size: 12px;
+}
+
+.admin-media-category-filter select {
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 3px;
+  background: #0e0e0d;
+  color: #fff;
+  font: inherit;
+}
+
 .admin-media-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -961,8 +1050,25 @@
 }
 
 .admin-layout[data-theme='light'] .admin-appearance-default,
-.admin-layout[data-theme='light'] .admin-appearance-row {
+.admin-layout[data-theme='light'] .admin-appearance-row,
+.admin-layout[data-theme='light'] .admin-appearance-visibility-row {
   color: #242321;
+}
+
+.admin-layout[data-theme='light'] .admin-appearance-visibility {
+  border-color: rgba(0, 0, 0, 0.14);
+}
+
+.admin-layout[data-theme='light'] .admin-appearance-visibility legend {
+  color: #a50f1c;
+}
+
+.admin-layout[data-theme='light'] .admin-appearance-visibility-row {
+  border-color: rgba(0, 0, 0, 0.13);
+}
+
+.admin-layout[data-theme='light'] .admin-appearance-visibility-row small {
+  color: #56534f;
 }
 
 .admin-layout[data-theme='light'] .admin-appearance select {
@@ -1056,6 +1162,7 @@
 .admin-layout[data-theme='light'] .admin-form label,
 .admin-layout[data-theme='light'] .admin-upload-form label,
 .admin-layout[data-theme='light'] .admin-media-edit label,
+.admin-layout[data-theme='light'] .admin-media-category-filter,
 .admin-layout[data-theme='light'] .admin-advanced label,
 .admin-layout[data-theme='light'] .admin-upload-optional label {
   color: #242321;
@@ -1066,6 +1173,7 @@
 .admin-layout[data-theme='light'] .admin-form select,
 .admin-layout[data-theme='light'] .admin-upload-form input,
 .admin-layout[data-theme='light'] .admin-upload-form select,
+.admin-layout[data-theme='light'] .admin-media-category-filter select,
 .admin-layout[data-theme='light'] .admin-enquiry select,
 .admin-layout[data-theme='light'] .admin-media-edit input {
   border-color: rgba(0, 0, 0, 0.22);

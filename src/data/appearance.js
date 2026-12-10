@@ -8,16 +8,30 @@ export const appearancePageTargets = [
   { key: 'testimonials', label: 'Client voices section', parentKey: 'home' },
   { key: 'insights', label: 'Insights section', parentKey: 'home' },
   { key: 'contact', label: 'Contact section', parentKey: 'home' },
-  { key: 'project', label: 'Project detail pages' },
   { key: 'privacy', label: 'Privacy policy page' },
+]
+
+export const appearanceVisibilityTargets = [
+  { key: 'home', label: 'Home' },
+  { key: 'about', label: 'About' },
+  { key: 'services', label: 'Services' },
+  { key: 'work', label: 'Our work' },
+  { key: 'ledAv', label: 'LED & AV' },
+  { key: 'insights', label: 'Insights' },
+  { key: 'contact', label: 'Contact' },
 ]
 
 export const defaultWebsiteAppearance = {
   defaultTheme: 'night',
   pages: Object.fromEntries(appearancePageTargets.map(({ key }) => [key, 'inherit'])),
+  visibility: Object.fromEntries(appearanceVisibilityTargets.map(({ key }) => [key, true])),
 }
 
 export const websiteAppearanceUpdateKey = 'revolution-website-appearance-updated'
+
+export function resolvePageVisibility(appearance, key) {
+  return appearance.visibility?.[key] !== false
+}
 
 export function resolvePageTheme(appearance, key, parentTheme = appearance.defaultTheme) {
   const override = appearance.pages?.[key]

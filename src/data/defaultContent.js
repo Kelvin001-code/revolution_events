@@ -36,65 +36,6 @@ export const services = [
   },
 ]
 
-export const projects = [
-  {
-    category: 'stage',
-    type: 'Stage & AV',
-    title: 'Live stage production',
-    image: 'international-concert-stage.jpg',
-    alt: 'Concert stage with lighting and large screens',
-  },
-  {
-    category: 'projection',
-    type: 'Projection',
-    title: 'Architectural projection',
-    image: 'building-light-art-show.jpg',
-    alt: 'Building illuminated with projected visuals',
-  },
-  {
-    category: 'pyrotechnics',
-    type: 'Pyrotechnics',
-    title: 'Fireworks display',
-    image: 'stadium-fireworks-display.jpg',
-    alt: 'Fireworks display above a stadium',
-  },
-  {
-    category: 'corporate',
-    type: 'Corporate',
-    title: 'Conference production',
-    image: 'corporate-keynote-event.jpg',
-    alt: 'Corporate keynote stage',
-  },
-  {
-    category: 'effects',
-    type: 'Visual effects',
-    title: 'Indoor effects',
-    image: 'indoor-pyro-show.jpg',
-    alt: 'Indoor pyrotechnic effects at a live event',
-  },
-  {
-    category: 'venues',
-    type: 'Venues',
-    title: 'Gala tent',
-    image: 'luxury-gala-tent.webp',
-    alt: 'Gala event inside a marquee',
-  },
-  {
-    category: 'effects',
-    type: 'Visual effects',
-    title: 'Product launch visuals',
-    image: 'product-launch-vfx.jpg',
-    alt: 'Visual effects at a product launch',
-  },
-  {
-    category: 'venues',
-    type: 'Live events',
-    title: 'Festival production',
-    image: 'stadium-festival-night.jpg',
-    alt: 'Night-time festival stage and audience',
-  },
-]
-
 export const clients = [
   { name: 'ABSA', image: 'absa-logo.png' },
   { name: 'Airtel', image: 'airtel-logo.png' },
@@ -129,7 +70,7 @@ export const clients = [
   { name: 'Yas', image: 'yas-logo.png' },
 ]
 
-export const contentTypes = ['services', 'projects', 'posts', 'testimonials', 'clients']
+export const contentTypes = ['services', 'posts', 'testimonials', 'clients']
 
 export function slugify(value) {
   return String(value)

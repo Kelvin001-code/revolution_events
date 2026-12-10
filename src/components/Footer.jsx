@@ -98,7 +98,7 @@ function Footer() {
               <h4>Contact</h4>
               <ul>
                 <li><a href="tel:+255700000000">+255 700 000 000</a></li>
-                <li><a href="mailto:info@revolutionevents.co.tz">info@revolutionevents.co.tz</a></li>
+                <li><a href="mailto:revolutioneventstzltd@gmail.com">revolutioneventstzltd@gmail.com</a></li>
                 <li><a href="#">Dar es Salaam, Tanzania</a></li>
               </ul>
             </div>
