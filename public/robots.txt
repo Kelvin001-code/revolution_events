@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /api
+Disallow: /revolution_events/admin
+Disallow: /revolution_events/api
+
+Sitemap: https://revolutionevents.co.tz/sitemap.xml

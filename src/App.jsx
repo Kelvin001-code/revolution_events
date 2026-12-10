@@ -1,819 +1,1449 @@
-import { useState, useEffect, useRef } from 'react'
-import './styles/index.css'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import './styles/revolution.css'
+import AdminApp from './admin/AdminApp.jsx'
+import {
+  clients as defaultClients,
+  projects as defaultProjects,
+  services as defaultServices,
+  slugify,
+} from './data/defaultContent.js'
+import SeasonalDecorations from './components/SeasonalDecorations.jsx'
+import {
+  defaultWebsiteAppearance,
+  resolvePageTheme,
+  websiteAppearanceUpdateKey,
+} from './data/appearance.js'
 
-function App() {
-  const [loading, setLoading] = useState(false)
-  const [menuOpen, setMenuOpen] = useState(false)
-  const [scrolled, setScrolled] = useState(false)
-  const [activeSection, setActiveSection] = useState('home')
+const asset = (filename) => {
+  if (typeof filename !== 'string' || !filename) return ''
+  if (/^(https?:|data:|blob:)/i.test(filename) || filename.startsWith('/')) return filename
+  return `${import.meta.env.BASE_URL}${filename.split('/').map(encodeURIComponent).join('/')}`
+}
 
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setLoading(false)
-    }, 1500)
-    return () => clearTimeout(timer)
-  }, [])
+const navigation = [
+  { label: 'Home', href: '#home' },
+  { label: 'About', href: '#about' },
+  { label: 'Services', href: '#services' },
+  { label: 'Our work', href: '#work' },
+  { label: 'LED & AV', href: '#led-av' },
+  { label: 'Insights', href: '#insights' },
+  { label: 'Contact', href: '#contact' },
+]
 
-  useEffect(() => {
-    const handleScroll = () => {
-      setScrolled(window.scrollY > 60)
-      const sections = document.querySelectorAll('section[id]')
-      let current = 'home'
-      sections.forEach(s => {
-        if (window.scrollY >= s.offsetTop - 120) current = s.id
-      })
-      setActiveSection(current)
-    }
-    window.addEventListener('scroll', handleScroll)
-    return () => window.removeEventListener('scroll', handleScroll)
-  }, [])
+const filters = [
+  { label: 'All work', value: 'all' },
+  { label: 'Stage & AV', value: 'stage' },
+  { label: 'Projection', value: 'projection' },
+  { label: 'Pyrotechnics', value: 'pyrotechnics' },
+  { label: 'Venues & effects', value: 'venues-effects' },
+]
+const baseUrl = import.meta.env.BASE_URL
+const canonicalOrigin = 'https://revolutionevents.co.tz'
+const servicePriority = new Map([
+  'high-definition led screens',
+  'fireworks & pyrotechnics',
+  'marquee & tent hire',
+  'projection mapping',
+  'visual effects',
+].map((title, index) => [title, index]))
 
-  useEffect(() => {
-    if (!loading) {
-      const observer = new IntersectionObserver((entries) => {
-        entries.forEach((entry, i) => {
-          if (entry.isIntersecting) {
-            setTimeout(() => entry.target.classList.add('visible'), i * 80)
-            observer.unobserve(entry.target)
-          }
-        })
-      }, { threshold: 0.12 })
-      document.querySelectorAll('.reveal, .reveal-left, .reveal-right').forEach(el => observer.observe(el))
-    }
-  }, [loading])
-
-  const toggleMenu = () => setMenuOpen(!menuOpen)
-  const closeMenu = () => setMenuOpen(false)
-
-  const scrollTo = (e, target) => {
-    e.preventDefault()
-    const el = document.querySelector(target)
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+function orderServices(services) {
+  const sortOrder = (service) => {
+    const explicitOrder = Number(service.number)
+    if (Number.isFinite(explicitOrder) && String(service.number).trim()) return explicitOrder
+    return servicePriority.get(service.title.toLowerCase()) ?? Number.MAX_SAFE_INTEGER
   }
+  return [...services].sort((first, second) => sortOrder(first) - sortOrder(second))
+}
 
-  const specialisms = [
-    {
-      type: 'fireworks',
-      num: '01',
-      title: 'Fireworks & Pyrotechnics',
-      desc: "Tanzania's #1 pyrotechnics provider for over a decade. From grand outdoor displays to intimate indoor sequenced shows — every spark is precision-engineered.",
-      image: 'fireworks & pyrotechnics.jpg'
-    },
-    {
-      type: 'led',
-      num: '02',
-      title: 'High-Definition LED Screens',
-      desc: 'High-resolution indoor and outdoor LED walls for impactful presentations and visual displays.',
-      image: 'high-definition LED screens.jpg'
-    },
-    {
-      type: 'projection',
-      num: '03',
-      title: 'Projection Mapping',
-      desc: 'Transform any surface into a dynamic canvas with cutting-edge 3D projection technology.',
-      image: 'projection mapping.jpg'
-    },
-    {
-      type: 'vfx',
-      num: '04',
-      title: 'Visual Effects',
-      desc: 'Fog, confetti, lasers, and special effects that create unforgettable moments.',
-      image: 'visual effects.jpg'
-    },
-    {
-      type: 'marquee',
-      num: '05',
-      title: 'Marquee & Tent Hire',
-      desc: 'Elegant marquees and tents for outdoor events, providing shelter with style.',
-      image: 'marquee & tent hire.png'
-    }
+function slideshowIdentity(image) {
+  return image.id || image.url
+}
+
+function createTrackSlides(images) {
+  if (!images.length) return []
+  const reversedSlides = images
+    .map((image, logicalIndex) => ({ image, logicalIndex }))
+    .reverse()
+  return [
+    { image: images[0], logicalIndex: 0, key: `leading-${slideshowIdentity(images[0])}` },
+    ...reversedSlides.map(({ image, logicalIndex }, index) => ({
+      image,
+      logicalIndex,
+      key: `first-pass-${index}-${slideshowIdentity(image)}`,
+    })),
+    ...reversedSlides.map(({ image, logicalIndex }, index) => ({
+      image,
+      logicalIndex,
+      key: `second-pass-${index}-${slideshowIdentity(image)}`,
+    })),
   ]
+}
 
+function useWebsiteAppearance() {
+  const [appearance, setAppearance] = useState(defaultWebsiteAppearance)
+
+  useEffect(() => {
+    let active = true
+    const loadAppearance = async () => {
+      try {
+        const response = await fetch(`${baseUrl}api/public/appearance`)
+        if (!response.ok) throw new Error('Could not load website appearance settings.')
+        const { appearance: settings } = await response.json()
+        if (active) setAppearance(settings)
+      } catch (error) {
+        console.error('Website appearance settings could not be loaded:', error)
+      }
+    }
+    const handleAppearanceUpdate = (event) => {
+      if (event.key === websiteAppearanceUpdateKey) loadAppearance()
+    }
+    loadAppearance()
+    window.addEventListener('storage', handleAppearanceUpdate)
+    return () => {
+      active = false
+      window.removeEventListener('storage', handleAppearanceUpdate)
+    }
+  }, [])
+
+  return appearance
+}
+
+function usePageMetadata(title, description, route = '') {
+  useEffect(() => {
+    document.title = title
+    const descriptionTag = document.querySelector('meta[name="description"]')
+    if (descriptionTag) descriptionTag.content = description
+    const openGraphTitle = document.querySelector('meta[property="og:title"]')
+    if (openGraphTitle) openGraphTitle.content = title
+    const openGraphDescription = document.querySelector('meta[property="og:description"]')
+    if (openGraphDescription) openGraphDescription.content = description
+    const canonicalTag = document.querySelector('link[rel="canonical"]')
+    const canonicalUrl = `${canonicalOrigin}/${route}`
+    if (canonicalTag) canonicalTag.href = canonicalUrl
+    const openGraphUrl = document.querySelector('meta[property="og:url"]')
+    if (openGraphUrl) openGraphUrl.content = canonicalUrl
+
+    const verification = import.meta.env.VITE_GOOGLE_SITE_VERIFICATION
+    if (verification) {
+      let verificationTag = document.querySelector('meta[name="google-site-verification"]')
+      if (!verificationTag) {
+        verificationTag = document.createElement('meta')
+        verificationTag.name = 'google-site-verification'
+        document.head.append(verificationTag)
+      }
+      verificationTag.content = verification
+    }
+  }, [description, route, title])
+}
+
+function SectionIntro({ id, eyebrow, title, description }) {
   return (
-    <>
-      {/* LOADER */}
-      <div id="loader" className={loading ? '' : 'hidden'}>
-        <div className="loader-inner">
-          <div className="loader-logo">
-            <img src="logo3.png" alt="Revolution Events" width="90" height="90" style={{objectFit:'contain',filter:'drop-shadow(0 0 20px rgba(208,16,32,0.6))'}}/>
-          </div>
-          <div className="loader-bar"><div className="loader-fill"></div></div>
-          <div className="loader-text">REVOLUTION EVENTS</div>
-        </div>
-      </div>
-
-      {/* NAVBAR */}
-      <nav id="navbar" className={scrolled ? 'scrolled' : ''}>
-        <a href="#home" className="nav-logo" onClick={(e) => scrollTo(e, '#home')}>
-          <img src="logo2.png" alt="Revolution Events" className="nav-logo-img"/>
-        </a>
-        <ul className="nav-links">
-          <li><a href="#home" className={`nav-link ${activeSection === 'home' ? 'active' : ''}`} onClick={(e) => scrollTo(e, '#home')}>Home</a></li>
-          <li><a href="#about" className={`nav-link ${activeSection === 'about' ? 'active' : ''}`} onClick={(e) => scrollTo(e, '#about')}>About</a></li>
-          <li><a href="#services" className={`nav-link ${activeSection === 'services' ? 'active' : ''}`} onClick={(e) => scrollTo(e, '#services')}>Services</a></li>
-          <li><a href="#work" className={`nav-link ${activeSection === 'work' ? 'active' : ''}`} onClick={(e) => scrollTo(e, '#work')}>Portfolio</a></li>
-          <li><a href="#clients" className={`nav-link ${activeSection === 'clients' ? 'active' : ''}`} onClick={(e) => scrollTo(e, '#clients')}>Clients</a></li>
-          <li><a href="#contact" className="nav-cta" onClick={(e) => scrollTo(e, '#contact')}>Get a Quote</a></li>
-        </ul>
-        <button className={`nav-burger ${menuOpen ? 'open' : ''}`} onClick={toggleMenu} aria-label="Menu">
-          <span></span><span></span><span></span>
-        </button>
-      </nav>
-
-      {/* Mobile Menu */}
-      <div className={`mobile-menu ${menuOpen ? 'open' : ''}`} id="mobileMenu">
-        <ul>
-          <li><a href="#home" className="mm-link" onClick={(e) => {scrollTo(e, '#home'); closeMenu()}}>Home</a></li>
-          <li><a href="#about" className="mm-link" onClick={(e) => {scrollTo(e, '#about'); closeMenu()}}>About</a></li>
-          <li><a href="#services" className="mm-link" onClick={(e) => {scrollTo(e, '#services'); closeMenu()}}>Services</a></li>
-          <li><a href="#work" className="mm-link" onClick={(e) => {scrollTo(e, '#work'); closeMenu()}}>Portfolio</a></li>
-          <li><a href="#clients" className="mm-link" onClick={(e) => {scrollTo(e, '#clients'); closeMenu()}}>Clients</a></li>
-          <li><a href="#contact" className="mm-link" onClick={(e) => {scrollTo(e, '#contact'); closeMenu()}}>Get a Quote</a></li>
-        </ul>
-      </div>
-
-      {/* HERO */}
-      <section id="home" className="hero">
-        <div className="hero-bg">
-          <div className="hero-glow g1"></div>
-          <div className="hero-glow g2"></div>
-          <div className="hero-glow g3"></div>
-          <div className="hero-grid-lines"></div>
-          <div className="hero-diagonal d1"></div>
-          <div className="hero-diagonal d2"></div>
-          <div className="hero-diagonal d3"></div>
-        </div>
-        <canvas id="particles-canvas"></canvas>
-        
-        <div className="hero-content">
-          <div className="hero-eyebrow">
-            <span className="eyebrow-line"></span>
-            Tanzania's Premier Event Specialists
-            <span className="eyebrow-line"></span>
-          </div>
-          <h1 className="hero-title">
-            <span className="ht-red">REVOL</span><span className="ht-outline">UTION</span><br/>
-            <span className="ht-white">EVENTS</span>
-          </h1>
-          <div className="hero-rule">
-            <span className="hr-dash"></span>
-            <span className="hr-text">Excellence · Innovation · Perfection</span>
-            <span className="hr-dash"></span>
-          </div>
-          <p className="hero-tagline">Over 20 years engineering unforgettable experiences — from grand fireworks to breathtaking projection mapping, live concerts to luxury corporate galas across Tanzania and beyond.</p>
-          <div className="hero-btns">
-            <a href="#services" className="btn-primary" onClick={(e) => scrollTo(e, '#services')}>Explore Services</a>
-            <a href="#work" className="btn-ghost" onClick={(e) => scrollTo(e, '#work')}>View Our Work</a>
-          </div>
-        </div>
-
-        <div className="hero-stats">
-          <div className="hs-item"><span className="hs-num">20+</span><span className="hs-lbl">Years Experience</span></div>
-          <div className="hs-item"><span className="hs-num">500+</span><span className="hs-lbl">Events Executed</span></div>
-          <div className="hs-item"><span className="hs-num">#1</span><span className="hs-lbl">In Tanzania</span></div>
-          <div className="hs-item"><span className="hs-num">5</span><span className="hs-lbl">Core Specialisms</span></div>
-          <div className="hs-item"><span className="hs-num">50m</span><span className="hs-lbl">Largest Marquee</span></div>
-        </div>
-
-        <a href="#about" className="hero-scroll-cue" onClick={(e) => scrollTo(e, '#about')}>
-          <span className="hsc-line"></span>
-          <span className="hsc-text">Scroll</span>
-        </a>
-      </section>
-
-      {/* ABOUT */}
-      <section id="about" className="about">
-        <span className="sec-bg-num">02</span>
-        <div className="container">
-          <div className="about-grid">
-            <div className="about-visual reveal-left">
-              <div className="av-corner tl"></div>
-              <div className="av-corner br"></div>
-              <div className="av-frame">
-                <div className="av-art">
-                  <img src="logo1.png" alt="Revolution Events Logo" />
-                </div>
-              </div>
-              <div className="av-badge">
-                <span className="avb-num">20+</span>
-                <span className="avb-txt">Years of<br/>Excellence</span>
-              </div>
-              <div className="av-tag">
-                <span className="pulse-dot"></span>
-                Est. 2000 · Dar es Salaam
-              </div>
-            </div>
-
-            <div className="about-text reveal-right">
-              <div className="eyebrow-tag">About Revolution</div>
-              <h2 className="about-title">WE CREATE<br/><span>MEMORIES</span><br/>THAT LAST</h2>
-              <p>
-                <strong>Revolution Events Ltd</strong> is a passionate, experienced and perfection-driven organization headquartered in Dar es Salaam, Tanzania. With over two decades of industry leadership, we have redefined what's possible in live event production across East Africa.
-              </p>
-              <p>
-                From corporate soires and international celebrity concerts to product launches and grand stadium festivals — our pioneering innovative spirit sets us apart and keeps us at the top of our industry.
-              </p>
-              <p>
-                We focus on delivering <strong>top-notch visual experiences</strong> partnered with friendly, on-time and on-budget service. Big or small, we can handle it all.
-              </p>
-              <div className="about-pillars">
-                <div className="pillar"><div className="pillar-icon">1</div><div className="pillar-content"><h4>Precision Planning</h4><p>Meticulous timelines, logistics and risk-free execution.</p></div></div>
-                <div className="pillar"><div className="pillar-icon">2</div><div className="pillar-content"><h4>Pyro Specialists</h4><p>Certified pyrotechnic design with full safety compliance.</p></div></div>
-                <div className="pillar"><div className="pillar-icon">3</div><div className="pillar-content"><h4>Visual Innovation</h4><p>Cutting-edge LED, projection and set design techniques.</p></div></div>
-                <div className="pillar"><div className="pillar-icon">4</div><div className="pillar-content"><h4>On-Time Delivery</h4><p>Proven track record for milestone-driven event production.</p></div></div>
-                <div className="pillar"><div className="pillar-icon">5</div><div className="pillar-content"><h4>Industry Leaders</h4><p>Trusted by major brands and global organizations.</p></div></div>
-                <div className="pillar"><div className="pillar-icon">6</div><div className="pillar-content"><h4>Tanzania's #1</h4><p>Pioneer in large-scale and premium event experiences.</p></div></div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* SERVICES */}
-      <section id="services" className="services">
-        <span className="sec-bg-num" style={{left: '40px'}}>03</span>
-        <div className="container">
-          <div className="section-header reveal">
-            <div className="sec-tag">What We Do</div>
-            <h2 className="sec-title">OUR <span>SPECIALISMS</span></h2>
-            <div className="sec-divider"></div>
-            <p className="sec-desc">Five world-class disciplines that define Tanzania's most spectacular events.</p>
-          </div>
-        </div>
-
-        <div className="services-mosaic reveal">
-          {specialisms.map((svc) => (
-            <div key={svc.num} className={`svc-card ${svc.type === 'projection' ? 'svc-wide' : ''} svc-${svc.type}`}>
-              <div
-                className="svc-bg"
-                style={{
-                  backgroundImage: `url(${encodeURI(svc.image)})`,
-                  backgroundSize: 'cover',
-                  backgroundPosition: 'center',
-                  backgroundRepeat: 'no-repeat'
-                }}
-              ></div>
-              <div className="svc-num">{svc.num}</div>
-              <div className="svc-body">
-                <div className="svc-icon">
-                  <img src={encodeURI(svc.image)} alt={svc.title} />
-                </div>
-                <h3>{svc.title}</h3>
-                <p>{svc.desc}</p>
-                <a href="#contact" className="svc-link" onClick={(e) => scrollTo(e, '#contact')}>Enquire <span>→</span></a>
-              </div>
-              <div className="svc-bar"></div>
-            </div>
-          ))}
-        </div>
-
-        <div className="container">
-          <div className="marquee-specs reveal">
-            <div className="ms-header">
-              <div className="sec-tag" style={{justifyContent:'flex-start'}}>Marquee Dimensions</div>
-              <h3>TENT &amp; MARQUEE <span>FORMATS</span></h3>
-            </div>
-            <table className="specs-table">
-              <thead>
-                <tr><th>Width</th><th>Length Range</th><th>Material</th><th>Best For</th></tr>
-              </thead>
-              <tbody>
-                <tr><td>20m</td><td>5m – 50m</td><td>Clear / White</td><td>Large banquets, festivals, weddings</td></tr>
-                <tr><td>10m</td><td>33m</td><td>Clear / White</td><td>Corporate events, product launches</td></tr>
-                <tr><td>5m</td><td>5m</td><td>Clear / White</td><td>Intimate gatherings, VIP areas</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      {/* PROCESS */}
-      <section id="process" className="process">
-        <div className="container">
-          <div className="section-header reveal">
-            <div className="sec-tag">How We Work</div>
-            <h2 className="sec-title">OUR <span>PROCESS</span></h2>
-            <div className="sec-divider"></div>
-          </div>
-          <div className="process-track reveal">
-            <div className="pt-line"></div>
-            <div className="process-steps">
-              <div className="ps-step">
-                <div className="ps-dot"><span>01</span></div>
-                <h4>CONSULTATION</h4>
-                <p>We begin by understanding your vision, goals, venue, and budget to set the foundation for a flawless event.</p>
-              </div>
-              <div className="ps-step">
-                <div className="ps-dot"><span>02</span></div>
-                <h4>CONCEPT DESIGN</h4>
-                <p>Our creative team crafts immersive event concepts with 3D visuals, storyboards, and detailed technical proposals.</p>
-              </div>
-              <div className="ps-step">
-                <div className="ps-dot"><span>03</span></div>
-                <h4>PRODUCTION</h4>
-                <p>Expert crews execute every technical element with precision — staging, pyros, LED screens, projection mapping and more.</p>
-              </div>
-              <div className="ps-step">
-                <div className="ps-dot"><span>04</span></div>
-                <h4>DELIVERY</h4>
-                <p>We deliver an extraordinary, on-time, on-budget experience that exceeds expectations and leaves lasting impressions.</p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* PORTFOLIO */}
-      <section id="work" className="portfolio">
-        <span className="sec-bg-num" style={{right: '40px'}}>04</span>
-        <div className="container">
-          <div className="section-header reveal">
-            <div className="sec-tag">Past Work</div>
-            <h2 className="sec-title">OUR <span>PORTFOLIO</span></h2>
-            <div className="sec-divider"></div>
-            <p className="sec-desc">Landmark moments brought to life across Tanzania and beyond.</p>
-          </div>
-          <div className="work-filters reveal">
-            <button className="wf-btn active" data-filter="all">All Events</button>
-            <button className="wf-btn" data-filter="corporate">Corporate</button>
-            <button className="wf-btn" data-filter="concert">Concerts</button>
-            <button className="wf-btn" data-filter="launch">Launches</button>
-            <button className="wf-btn" data-filter="festival">Festivals</button>
-          </div>
-        </div>
-
-        <div className="work-grid reveal">
-          <div className="wg-item wg-tall" data-cat="festival">
-            <div className="wg-bg wg-bg1"></div>
-            <div className="wg-overlay">
-              <span className="wg-tag">Pyrotechnics</span>
-              <span className="wg-name">STADIUM FIREWORKS DISPLAY</span>
-            </div>
-            <div className="wg-border"></div>
-          </div>
-          <div className="wg-item" data-cat="concert">
-            <div className="wg-bg wg-bg2"></div>
-            <div className="wg-overlay">
-              <span className="wg-tag">LED Production</span>
-              <span className="wg-name">INTERNATIONAL CONCERT STAGE</span>
-            </div>
-            <div className="wg-border"></div>
-          </div>
-          <div className="wg-item wg-tall" data-cat="launch">
-            <div className="wg-bg wg-bg3"></div>
-            <div className="wg-overlay">
-              <span className="wg-tag">Projection Mapping</span>
-              <span className="wg-name">BUILDING LIGHT ART SHOW</span>
-            </div>
-            <div className="wg-border"></div>
-          </div>
-          <div className="wg-item" data-cat="corporate">
-            <div className="wg-bg wg-bg4"></div>
-            <div className="wg-overlay">
-              <span className="wg-tag">Visual Effects</span>
-              <span className="wg-name">PRODUCT LAUNCH VFX</span>
-            </div>
-            <div className="wg-border"></div>
-          </div>
-          <div className="wg-item wg-wide" data-cat="corporate">
-            <div className="wg-bg wg-bg5"></div>
-            <div className="wg-overlay">
-              <span className="wg-tag">Corporate</span>
-              <span className="wg-name">CORPORATE KEYNOTE EVENT</span>
-            </div>
-            <div className="wg-border"></div>
-          </div>
-          <div className="wg-item" data-cat="festival">
-            <div className="wg-bg wg-bg6"></div>
-            <div className="wg-overlay">
-              <span className="wg-tag">Marquee</span>
-              <span className="wg-name">LUXURY GALA TENT</span>
-            </div>
-            <div className="wg-border"></div>
-          </div>
-          <div className="wg-item" data-cat="concert">
-            <div className="wg-bg wg-bg7"></div>
-            <div className="wg-overlay">
-              <span className="wg-tag">Pyrotechnics</span>
-              <span className="wg-name">INDOOR PYRO SHOW</span>
-            </div>
-            <div className="wg-border"></div>
-          </div>
-          <div className="wg-item wg-wide" data-cat="festival">
-            <div className="wg-bg wg-bg8"></div>
-            <div className="wg-overlay">
-              <span className="wg-tag">Festival</span>
-              <span className="wg-name">STADIUM FESTIVAL NIGHT</span>
-            </div>
-            <div className="wg-border"></div>
-          </div>
-        </div>
-      </section>
-
-      {/* CLIENTS */}
-      <section id="clients" className="clients">
-        <span className="sec-bg-num" style={{left: '40px'}}>05</span>
-        <div className="container">
-          <div className="section-header reveal">
-            <div className="sec-tag">Our Clientele</div>
-            <h2 className="sec-title">TRUSTED BY THE <span>BEST</span></h2>
-            <div className="sec-divider"></div>
-            <p className="sec-desc">Tanzania's leading brands and international organisations trust Revolution Events to deliver the extraordinary.</p>
-          </div>
-        </div>
-
-        <div className="clients-ticker-wrap">
-          <div className="clients-ticker">
-            <div className="ct-track" id="tickerTrack">
-              {[
-                {name:'VODACOM',cat:'Telecom'},{name:'AIRTEL',cat:'Telecom'},{name:'YAS',cat:'Telecom'},
-                {name:'TTCL',cat:'Telecom'},{name:'SMILE',cat:'Telecom'},{name:'STANBIC BANK',cat:'Finance'},
-                {name:'NMB BANK',cat:'Finance'},{name:'ABSA',cat:'Finance'},{name:'STANDARD CHARTERED',cat:'Finance'},
-                {name:'CRDB BANK',cat:'Finance'},{name:'DTB',cat:'Finance'},{name:'JOHNNIE WALKER',cat:'Lifestyle'},
-                {name:'HENNESSY',cat:'Lifestyle'},{name:'MOËT & CHANDON',cat:'Lifestyle'},{name:'BACARDÍ',cat:'Lifestyle'},
-                {name:'BUDWEISER',cat:'Lifestyle'},{name:'CASTLE LITE',cat:'Lifestyle'},{name:'COCA-COLA',cat:'FMCG'},
-                {name:'PEPSI',cat:'FMCG'},{name:'DSTV',cat:'Media'},{name:'WASAFI MEDIA',cat:'Media'},
-                {name:'AZAM',cat:'Media'},{name:'MERCEDES-BENZ',cat:'Automotive'},{name:'CAT',cat:'Industrial'},
-                {name:'AIR TANZANIA',cat:'Aviation'},{name:'UNITED NATIONS TANZANIA',cat:'International'},
-                {name:'SADC',cat:'International'},{name:'CCM',cat:'Political'},{name:'TED',cat:'Global'},
-                {name:'KILI INTERNATIONAL MARATHON',cat:'International'}
-              ].map((c, i) => (
-                <div key={i} className="ct-item"><span>{c.name}</span><small>{c.cat}</small></div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="container">
-          <div className="clients-grid reveal">
-            {[
-              {name:'Vodacom',             file:'vodacom-logo.png',                    dark:false},
-              {name:'Airtel',              file:'airtel-logo.png',                     dark:false},
-              {name:'Yas',                 file:'Yas-logo.png',                        dark:true},
-              {name:'TTCL',                file:'ttcl-logo.png',                       dark:true},
-              {name:'Smile',               file:'smile-logo.png',                      dark:true},
-              {name:'NMB Bank',            file:'nmb-white-logo.png',                  dark:false},
-              {name:'ABSA',                file:'ABSA-Logo.png',                       dark:false},
-              {name:'CRDB Bank',           file:'crdb-logo.png',                       dark:true},
-              {name:'Stanbic',             file:'Stanbic-logo.png',                    dark:true},
-              {name:'DTB',                 file:'dtb-logo.png',                        dark:true},
-              {name:'Standard Chartered',  file:'Standard-Chartered-logo.png',         dark:true},
-              {name:'Johnnie Walker',      file:'Johnnie-Walker-logo.png',             dark:true},
-              {name:'Hennessy',            file:'Hennessy-Logo.png',                   dark:false},
-              {name:'Moët & Chandon',      file:'Moët_&_Chandon-logo.png',             dark:true},
-              {name:'Bacardí',             file:'bacardi-logo.png',                    dark:true},
-              {name:'Budweiser',           file:'budweiser-logo.png',                  dark:true},
-              {name:'Castle Lite',         file:'castle lite-logo.png',                dark:true},
-              {name:'Coca-Cola',           file:'Coca-Cola-Logo.png',                  dark:false},
-              {name:'Pepsi',               file:'pepsi-logo.png',                      dark:false},
-              {name:'Mercedes-Benz',       file:'mercedes-benz-logo.png',              dark:true},
-              {name:'CAT',                 file:'cat-logo.png',                        dark:false},
-              {name:'Air Tanzania',        file:'air tanzania-logo.png',               dark:true},
-              {name:'United Nations Tanzania', file:'united nations tanzania-logo.png',dark:true},
-              {name:'SADC',                file:'SADC-logo.png',                       dark:true},
-              {name:'CCM',                 file:'ccm-logo.png',                        dark:true},
-              {name:'DSTV',                file:'dstv-logo.png',                       dark:false},
-              {name:'Azam',                file:'azam-logo.png',                       dark:false},
-              {name:'Wasafi Media',        file:'wasafi media-logo.png',               dark:true},
-              {name:'TED',                 file:'ted-logo.png',                        dark:false},
-              {name:'Kili International Marathon', file:'kili international marathon-logo.png', dark:true},
-            ].map((client, i) => (
-              <div key={i} className="cg-item">
-                <img
-                  src={`${client.file}`}
-                  alt={client.name}
-                  className="cg-logo on-dark"
-                  onError={(e) => {
-                    e.target.style.display = 'none'
-                    e.target.nextSibling.style.display = 'block'
-                  }}
-                />
-                <span className="cg-fallback">{client.name}</span>
-              </div>
-            ))}
-          </div>
-          <div className="clients-badge reveal">
-            <span className="pulse-dot"></span>
-            Tanzania's Most Trusted Event Company
-          </div>
-        </div>
-      </section>
-
-      {/* TESTIMONIALS */}
-      <section id="testimonials" className="testimonials">
-        <div className="testi-bg-glow"></div>
-        <div className="container">
-          <div className="section-header reveal">
-            <div className="sec-tag">What They Say</div>
-            <h2 className="sec-title">CLIENT <span>VOICES</span></h2>
-            <div className="sec-divider"></div>
-          </div>
-          <div className="testi-grid reveal">
-            <div className="testi-card">
-              <div className="tc-quote">"</div>
-              <div className="tc-stars">★★★★★</div>
-              <p>"Revolution Events transformed our product launch into something we'll never forget. The projection mapping was absolutely jaw-dropping — nothing short of world-class."</p>
-              <div className="tc-author">
-                <div className="tc-avatar">A</div>
-                <div>
-                  <strong>Amara Osei</strong>
-                  <span>Marketing Director · Vodacom Tanzania</span>
-                </div>
-              </div>
-            </div>
-            <div className="testi-card testi-featured">
-              <div className="tc-quote">"</div>
-              <div className="tc-stars">★★★★★</div>
-              <p>"The fireworks display for our New Year gala was breathtaking. Every detail was handled with precision and professionalism. Revolution Events are truly in a class of their own."</p>
-              <div className="tc-author">
-                <div className="tc-avatar">S</div>
-                <div>
-                  <strong>Salma Hassan</strong>
-                  <span>Event Manager · Serena Hotels</span>
-                </div>
-              </div>
-            </div>
-            <div className="testi-card">
-              <div className="tc-quote">"</div>
-              <div className="tc-stars">★★★★★</div>
-              <p>"From the LED staging to the pyrotechnics, they delivered on every promise — on time and on budget. The audience reaction said it all. Simply spectacular!"</p>
-              <div className="tc-author">
-                <div className="tc-avatar">J</div>
-                <div>
-                  <strong>James Kibira</strong>
-                  <span>CEO · AZAM Events Division</span>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* CONTACT */}
-      <section id="contact" className="contact">
-        <span className="sec-bg-num" style={{right: '40px'}}>06</span>
-        <div className="container">
-          <div className="contact-grid">
-            <div className="contact-info reveal-left">
-              <div className="eyebrow-tag">Get In Touch</div>
-              <h2 className="ci-title">LET'S<br/>CREATE<br/><span>MAGIC</span></h2>
-              <p>Ready to make your next event extraordinary? Our team is standing by to bring your vision to life. From consultation to execution, we handle every detail.</p>
-              <div className="ci-details">
-                <div className="cid-item">
-                  <div className="cid-icon">📍</div>
-                  <div>
-                    <span className="cid-lbl">Location</span>
-                    <span className="cid-val">P.O Box 5315, Dar es Salaam, Tanzania</span>
-                  </div>
-                </div>
-                <div className="cid-item">
-                  <div className="cid-icon">📞</div>
-                  <div>
-                    <span className="cid-lbl">Phone</span>
-                    <span className="cid-val">+255 762 76 11 32<br/>+255 784 62 44 34 · +255 752 00 70 94</span>
-                  </div>
-                </div>
-                <div className="cid-item">
-                  <div className="cid-icon">✉️</div>
-                  <div>
-                    <span className="cid-lbl">Email</span>
-                    <span className="cid-val">admin@revolutionevents.co.tz</span>
-                  </div>
-                </div>
-                <div className="cid-item">
-                  <div className="cid-icon">🌐</div>
-                  <div>
-                    <span className="cid-lbl">Website</span>
-                    <span className="cid-val">www.revolutionevents.co.tz</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div className="why-choose reveal-right">
-              <div className="wc-box">
-                <div className="wc-header">
-                  <div className="sec-tag" style={{justifyContent:'flex-start'}}>Why Revolution Events</div>
-                  <h3>THE <span>DIFFERENCE</span></h3>
-                </div>
-                
-                <div className="wc-grid">
-                  <div className="wc-card">
-                    <div className="wc-icon">🏆</div>
-                    <h4>20+ Years Excellence</h4>
-                    <p>Pioneering event production in Tanzania since 2000. We've set standards others follow.</p>
-                    <div className="wc-stat">
-                      <span className="stat-num">500+</span>
-                      <span className="stat-lbl">Events Delivered</span>
-                    </div>
-                  </div>
-                  
-                  <div className="wc-card">
-                    <div className="wc-icon">🎯</div>
-                    <h4>First Movers</h4>
-                    <p>First to bring projection mapping, largest LED inventory, and Tanzania's #1 pyrotechnics team.</p>
-                    <div className="wc-stat">
-                      <span className="stat-num">12</span>
-                      <span className="stat-lbl">Industry Firsts</span>
-                    </div>
-                  </div>
-                  
-                  <div className="wc-card">
-                    <div className="wc-icon">⚡</div>
-                    <h4>Full-Scale Production</h4>
-                    <p>From concept to execution — creative design, technical production, logistics, and on-site management.</p>
-                    <div className="wc-stat">
-                      <span className="stat-num">50+</span>
-                      <span className="stat-lbl">Expert Team Members</span>
-                    </div>
-                  </div>
-                  
-                  <div className="wc-card featured">
-                    <div className="wc-icon">🌟</div>
-                    <h4>Unmatched Quality</h4>
-                    <p>International-grade equipment, safety-certified operations, and award-winning creative direction.</p>
-                    <div className="wc-stat">
-                      <span className="stat-num">100%</span>
-                      <span className="stat-lbl">Client Satisfaction</span>
-                    </div>
-                  </div>
-                </div>
-                
-                <div className="wc-cta">
-                  <h4>Ready to Experience Excellence?</h4>
-                  <p>Join Tanzania's leading brands who trust Revolution Events for their most important moments.</p>
-                  <div className="wc-buttons">
-                    <div className="phone-dropdown">
-                      <button className="wc-btn primary" onClick={(e) => {
-                        e.preventDefault()
-                        const dropdown = e.target.nextElementSibling
-                        dropdown.style.display = dropdown.style.display === 'block' ? 'none' : 'block'
-                      }}>
-                        <span>📞</span> Call Us Now
-                      </button>
-                      <div className="phone-options">
-                        <a href="tel:+255762761132" className="phone-option">+255 762 76 11 32</a>
-                        <a href="tel:+255784624434" className="phone-option">+255 784 62 44 34</a>
-                        <a href="tel:+255752007094" className="phone-option">+255 752 00 70 94</a>
-                      </div>
-                    </div>
-                    <a href="mailto:admin@revolutionevents.co.tz" className="wc-btn secondary">
-                      <span>✉️</span> Send Email
-                    </a>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* FOOTER */}
-      <footer>
-        <div className="footer-top">
-          <div className="container">
-            <div className="ft-grid">
-              <div className="ft-brand">
-                <a href="#home" style={{marginBottom:'20px',display:'inline-block'}} onClick={(e) => scrollTo(e, '#home')}>
-                  <img src="logo2.png" alt="Revolution Events" height="52" style={{display:'block',filter:'drop-shadow(0 0 8px rgba(208,16,32,0.4))',maxHeight:'52px',width:'auto'}}/>
-                </a>
-                <p>Tanzania's premier event production company — pioneering pyrotechnics, projection mapping, LED screens, visual effects, and luxury marquee hire since 2000.</p>
-                <div className="ft-socials">
-                  <a href="#" className="ft-social" aria-label="Twitter/X">𝕏</a>
-                  <a href="#" className="ft-social" aria-label="LinkedIn">in</a>
-                  <a href="#" className="ft-social" aria-label="Facebook">f</a>
-                  <a href="#" className="ft-social" aria-label="YouTube">▶</a>
-                  <a href="#" className="ft-social" aria-label="Instagram">◎</a>
-                </div>
-              </div>
-              <div className="ft-col">
-                <h4>SERVICES</h4>
-                <ul>
-                  <li><a href="#services" onClick={(e) => scrollTo(e, '#services')}>Fireworks &amp; Pyrotechnics</a></li>
-                  <li><a href="#services" onClick={(e) => scrollTo(e, '#services')}>HD LED Screens</a></li>
-                  <li><a href="#services" onClick={(e) => scrollTo(e, '#services')}>Projection Mapping</a></li>
-                  <li><a href="#services" onClick={(e) => scrollTo(e, '#services')}>Visual Effects</a></li>
-                  <li><a href="#services" onClick={(e) => scrollTo(e, '#services')}>Marquee Hire</a></li>
-                </ul>
-              </div>
-              <div className="ft-col">
-                <h4>COMPANY</h4>
-                <ul>
-                  <li><a href="#about" onClick={(e) => scrollTo(e, '#about')}>About Us</a></li>
-                  <li><a href="#work" onClick={(e) => scrollTo(e, '#work')}>Portfolio</a></li>
-                  <li><a href="#clients" onClick={(e) => scrollTo(e, '#clients')}>Our Clients</a></li>
-                  <li><a href="#process" onClick={(e) => scrollTo(e, '#process')}>Our Process</a></li>
-                  <li><a href="#contact" onClick={(e) => scrollTo(e, '#contact')}>Contact</a></li>
-                </ul>
-              </div>
-              <div className="ft-col">
-                <h4>CONTACT</h4>
-                <ul>
-                  <li><a href="tel:+255762761132">+255 762 76 11 32</a></li>
-                  <li><a href="tel:+255784624434">+255 784 62 44 34</a></li>
-                  <li><a href="tel:+255752007094">+255 752 00 70 94</a></li>
-                  <li><a href="mailto:admin@revolutionevents.co.tz">admin@revolutionevents.co.tz</a></li>
-                  <li><a href="http://www.revolutionevents.co.tz">www.revolutionevents.co.tz</a></li>
-                </ul>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div className="footer-bottom">
-          <div className="container">
-            <div className="fb-inner">
-              <p>© 2026 <span>Revolution Events Ltd</span>. All rights reserved. Dar es Salaam, Tanzania.</p>
-              <ul className="fb-links">
-                <li><a href="#">Privacy Policy</a></li>
-                <li><a href="#">Terms of Service</a></li>
-              </ul>
-            </div>
-          </div>
-        </div>
-      </footer>
-
-      {/* Floating action buttons */}
-      <div className="fab-group">
-        <button
-          className="fab"
-          aria-label="Back to top"
-          onClick={(e) => {
-            e.preventDefault()
-            const home = document.querySelector('#home')
-            if (home) home.scrollIntoView({ behavior: 'smooth', block: 'start' })
-          }}
-        >
-          ↑
-        </button>
-        <a
-          href="#contact"
-          className="fab fab-note"
-          aria-label="Tell us about your event"
-          onClick={(e) => scrollTo(e, '#contact')}
-        >
-          ✉
-        </a>
-      </div>
-
-      {/* Particle Canvas Script */}
-      <ParticlesCanvas />
-    </>
+    <div className="section-intro">
+      <p className="eyebrow">{eyebrow}</p>
+      <h2 id={id}>{title}</h2>
+      {description && <p className="section-description">{description}</p>}
+    </div>
   )
 }
 
-function ParticlesCanvas() {
-  const canvasRef = useRef(null)
+function Header({ isSubpage = false, theme = 'night' }) {
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [activeSection, setActiveSection] = useState('home')
 
   useEffect(() => {
-    const canvas = canvasRef.current
-    if (!canvas) return
-    const ctx = canvas.getContext('2d')
-    let particles = []
+    const sections = navigation
+      .map(({ href }) => document.querySelector(href))
+      .filter(Boolean)
 
-    function resize() {
-      canvas.width = window.innerWidth
-      canvas.height = window.innerHeight
-    }
-    resize()
-    window.addEventListener('resize', resize)
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0]
+        if (visible) setActiveSection(visible.target.id)
+      },
+      { rootMargin: '-20% 0px -65% 0px', threshold: [0, 0.25, 0.5, 0.75] },
+    )
 
-    function createParticle() {
-      return {
-        x: Math.random() * canvas.width,
-        y: canvas.height + 10,
-        r: Math.random() * 2 + 0.5,
-        speed: Math.random() * 0.8 + 0.3,
-        opacity: Math.random() * 0.5 + 0.1,
-        drift: (Math.random() - 0.5) * 0.3
-      }
-    }
-
-    for (let i = 0; i < 60; i++) {
-      const p = createParticle()
-      p.y = Math.random() * canvas.height
-      particles.push(p)
-    }
-
-    function animate() {
-      ctx.clearRect(0, 0, canvas.width, canvas.height)
-      particles.forEach((p, i) => {
-        ctx.beginPath()
-        ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2)
-        ctx.fillStyle = `rgba(208,16,32,${p.opacity})`
-        ctx.fill()
-        p.y -= p.speed
-        p.x += p.drift
-        p.opacity -= 0.001
-        if (p.y < -10 || p.opacity <= 0) particles[i] = createParticle()
-      })
-      requestAnimationFrame(animate)
-    }
-    animate()
-
-    return () => window.removeEventListener('resize', resize)
+    sections.forEach((section) => observer.observe(section))
+    return () => observer.disconnect()
   }, [])
 
-  return <canvas id="particles-canvas" ref={canvasRef}></canvas>
+  useEffect(() => {
+    if (!menuOpen) return undefined
+
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setMenuOpen(false)
+    }
+
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [menuOpen])
+
+  const closeMenu = () => setMenuOpen(false)
+  const sectionLink = (href) => isSubpage ? `${baseUrl}${href}` : href
+
+  return (
+    <header className="site-header" data-theme={theme}>
+      <a className="brand" href={sectionLink('#home')} onClick={closeMenu} aria-label="Revolution Events home">
+        <img src={asset('logo2.png')} alt="Revolution Events" width="184" height="58" />
+      </a>
+
+      <button
+        className={`menu-toggle${menuOpen ? ' is-open' : ''}`}
+        type="button"
+        aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
+        aria-expanded={menuOpen}
+        aria-controls="primary-navigation"
+        onClick={() => setMenuOpen((open) => !open)}
+      >
+        <span />
+        <span />
+        <span />
+      </button>
+
+      <nav
+        className={`primary-navigation${menuOpen ? ' is-open' : ''}`}
+        id="primary-navigation"
+        aria-label="Main navigation"
+      >
+        {navigation.map(({ label, href }) => {
+          const sectionId = href.slice(1)
+          return (
+            <a
+              key={href}
+              href={sectionLink(href)}
+              className={activeSection === sectionId ? 'is-active' : ''}
+              aria-current={activeSection === sectionId ? 'location' : undefined}
+              onClick={closeMenu}
+            >
+              {label}
+            </a>
+          )
+        })}
+      </nav>
+    </header>
+  )
 }
 
-export default App
+function ImageSlideshow({ images, label, className }) {
+  const slideshowRef = useRef(null)
+  const [slider, setSlider] = useState({
+    index: images.length,
+    length: images.length,
+    pendingIndex: null,
+    transitioning: false,
+  })
+  const [isInView, setIsInView] = useState(false)
+  const [isDocumentVisible, setIsDocumentVisible] = useState(
+    typeof document === 'undefined' || document.visibilityState === 'visible',
+  )
+  const transitionFrame = useRef(null)
+  const transitionTimeout = useRef(null)
+  const externalTransitionFrame = useRef(null)
+  const externalPhaseFrame = useRef(null)
+  const sliderRef = useRef(slider)
+  const previousImagesRef = useRef(images)
+  const imageSignatureRef = useRef(images.map(slideshowIdentity).join('\u0000'))
+  const [externalTransition, setExternalTransition] = useState(null)
+  const imageSignature = images.map(slideshowIdentity).join('\u0000')
+  const trackSlides = createTrackSlides(images)
+  const trackLength = Math.max(trackSlides.length, 1)
+  const slideIndex = slider.length === images.length ? slider.index : images.length
+  const transitioning = slider.length === images.length && slider.transitioning
+  const visibleSlide = trackSlides[slideIndex]?.logicalIndex || 0
+
+  useLayoutEffect(() => {
+    sliderRef.current = slider
+  }, [slider])
+
+  useLayoutEffect(() => {
+    if (imageSignatureRef.current === imageSignature) {
+      previousImagesRef.current = images
+      return undefined
+    }
+    imageSignatureRef.current = imageSignature
+    const previousImages = previousImagesRef.current
+    const previousSlides = createTrackSlides(previousImages)
+    const previousState = sliderRef.current
+    const previousIndex = previousState.length === previousImages.length
+      ? previousState.pendingIndex ?? previousState.index
+      : previousImages.length
+    const previousImage = previousSlides[previousIndex]?.image || previousImages[0]
+    const previousKey = previousImage ? slideshowIdentity(previousImage) : ''
+    const retainedIndex = images.findIndex((image) => slideshowIdentity(image) === previousKey)
+    previousImagesRef.current = images
+
+    if (retainedIndex >= 0) {
+      const nextSlider = {
+        index: images.length - retainedIndex,
+        length: images.length,
+        pendingIndex: null,
+        transitioning: false,
+      }
+      externalTransitionFrame.current = window.requestAnimationFrame(() => {
+        externalTransitionFrame.current = null
+        setExternalTransition(null)
+        setSlider(nextSlider)
+      })
+    } else {
+      const nextTransition = previousImage && images[0]
+        ? {
+          incoming: images[0],
+          outgoing: previousImage,
+          targetIndex: 0,
+          phase: false,
+        }
+        : null
+      externalTransitionFrame.current = window.requestAnimationFrame(() => {
+        externalTransitionFrame.current = null
+        setExternalTransition(nextTransition)
+        if (!nextTransition) {
+          setSlider({ index: images.length, length: images.length, pendingIndex: null, transitioning: false })
+        }
+      })
+    }
+
+    return () => {
+      if (externalTransitionFrame.current !== null) {
+        window.cancelAnimationFrame(externalTransitionFrame.current)
+        externalTransitionFrame.current = null
+      }
+      if (externalPhaseFrame.current !== null) {
+        window.cancelAnimationFrame(externalPhaseFrame.current)
+        externalPhaseFrame.current = null
+      }
+    }
+  }, [imageSignature, images])
+
+  useLayoutEffect(() => {
+    if (!externalTransition || externalTransition.phase) return undefined
+    externalPhaseFrame.current = window.requestAnimationFrame(() => {
+      externalPhaseFrame.current = null
+      setExternalTransition((current) => current && ({ ...current, phase: true }))
+    })
+    return () => {
+      if (externalPhaseFrame.current !== null) {
+        window.cancelAnimationFrame(externalPhaseFrame.current)
+        externalPhaseFrame.current = null
+      }
+    }
+  }, [externalTransition])
+
+  useEffect(() => {
+    const slideshow = slideshowRef.current
+    if (!slideshow) return undefined
+
+    const observer = new IntersectionObserver(
+      ([entry]) => setIsInView(entry.isIntersecting),
+      { threshold: 0.05 },
+    )
+    observer.observe(slideshow)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    const updateVisibility = () => setIsDocumentVisible(document.visibilityState === 'visible')
+    document.addEventListener('visibilitychange', updateVisibility)
+    return () => document.removeEventListener('visibilitychange', updateVisibility)
+  }, [])
+
+  useEffect(() => () => {
+    window.clearTimeout(transitionTimeout.current)
+    if (transitionFrame.current !== null) {
+      window.cancelAnimationFrame(transitionFrame.current)
+      transitionFrame.current = null
+    }
+  }, [images.length])
+
+  function moveSlide(direction) {
+    if (images.length < 2 || transitioning) return
+    window.clearTimeout(transitionTimeout.current)
+    if (transitionFrame.current !== null) {
+      window.cancelAnimationFrame(transitionFrame.current)
+    }
+    const targetIndex = slideIndex + (direction > 0 ? -1 : 1)
+    setSlider({
+      index: slideIndex,
+      length: images.length,
+      pendingIndex: targetIndex,
+      transitioning: true,
+    })
+    transitionFrame.current = window.requestAnimationFrame(() => {
+      transitionFrame.current = null
+      setSlider((current) => (
+        current.pendingIndex === null
+          ? current
+          : { ...current, index: current.pendingIndex, pendingIndex: null }
+      ))
+    })
+    transitionTimeout.current = window.setTimeout(() => {
+      if (transitionFrame.current !== null) {
+        window.cancelAnimationFrame(transitionFrame.current)
+        transitionFrame.current = null
+      }
+      setSlider((current) => {
+        const finalIndex = current.pendingIndex ?? current.index
+        const isLoopClone = finalIndex === 0 || finalIndex === trackSlides.length - 1
+        return {
+          ...current,
+          index: isLoopClone ? images.length : finalIndex,
+          pendingIndex: null,
+          transitioning: false,
+        }
+      })
+    }, 1200)
+  }
+
+  function finishTransition(event) {
+    if (event.target !== event.currentTarget || event.propertyName !== 'transform') return
+    if (externalTransition) {
+      setSlider({
+        index: images.length - externalTransition.targetIndex,
+        length: images.length,
+        pendingIndex: null,
+        transitioning: false,
+      })
+      setExternalTransition(null)
+      return
+    }
+    window.clearTimeout(transitionTimeout.current)
+    setSlider((current) => {
+      const finalIndex = current.pendingIndex ?? current.index
+      const isLoopClone = finalIndex === 0 || finalIndex === trackSlides.length - 1
+      return {
+        ...current,
+        index: isLoopClone ? images.length : finalIndex,
+        pendingIndex: null,
+        transitioning: false,
+      }
+    })
+  }
+
+  const moveSlideRef = useRef(moveSlide)
+  useEffect(() => {
+    moveSlideRef.current = moveSlide
+  })
+
+  useEffect(() => {
+    if (
+      images.length < 2
+      || !isInView
+      || !isDocumentVisible
+      || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) return undefined
+
+    const timer = window.setInterval(() => {
+      moveSlideRef.current(1)
+    }, 6500)
+    return () => window.clearInterval(timer)
+  }, [images.length, isDocumentVisible, isInView])
+
+  return (
+    <div
+      className={`image-slideshow ${className}`}
+      ref={slideshowRef}
+      role="group"
+      aria-label={label}
+    >
+      <div
+        className={`image-slideshow-track${externalTransition?.phase || transitioning ? ' is-transitioning' : ''}`}
+        style={{
+          width: externalTransition ? '200%' : `${trackLength * 100}%`,
+          transform: externalTransition
+            ? (externalTransition.phase ? 'translateX(0)' : 'translateX(-50%)')
+            : `translateX(-${slideIndex * (100 / trackLength)}%)`,
+        }}
+        onTransitionEnd={finishTransition}
+      >
+        {(externalTransition
+          ? [
+            { image: externalTransition.incoming, logicalIndex: externalTransition.targetIndex, key: 'incoming' },
+            { image: externalTransition.outgoing, logicalIndex: -1, key: 'outgoing' },
+          ]
+          : trackSlides
+        ).map(({ image, logicalIndex, key }, index) => (
+          <div
+            className="image-slideshow-slide"
+            key={key}
+            style={{ flexBasis: `${externalTransition ? 50 : 100 / trackSlides.length}%` }}
+          >
+            <img
+              src={asset(image.url)}
+              alt=""
+              aria-hidden="true"
+              fetchPriority={externalTransition && index === 0 ? 'high' : undefined}
+              loading={externalTransition || logicalIndex === visibleSlide ? 'eager' : 'lazy'}
+              width="1920"
+              height="1080"
+            />
+          </div>
+        ))}
+      </div>
+      {images.length > 1 && (
+        <div className="image-slideshow-controls">
+          <button
+            type="button"
+            aria-label={`Previous ${label} image`}
+            onClick={() => moveSlide(-1)}
+            disabled={transitioning}
+          >
+            <span aria-hidden="true">←</span>
+          </button>
+          <span aria-hidden="true">{visibleSlide + 1} / {images.length}</span>
+          <button
+            type="button"
+            aria-label={`Next ${label} image`}
+            onClick={() => moveSlide(1)}
+            disabled={transitioning}
+          >
+            <span aria-hidden="true">→</span>
+          </button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function nextNewYearCountdown(endDate) {
+  const now = Date.now()
+  const year = Number(new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Africa/Dar_es_Salaam',
+    year: 'numeric',
+  }).format(new Date()))
+  const tanzaniaOffset = 3 * 60 * 60 * 1000
+  const target = Date.UTC(year + 1, 0, 1) - tanzaniaOffset
+  const [endYear, endMonth, endDay] = endDate.split('-').map(Number)
+  const endExclusive = Date.UTC(endYear, endMonth - 1, endDay + 1) - tanzaniaOffset
+  if (now >= target || target > endExclusive) return null
+  const minutesLeft = Math.floor((target - now) / 60000)
+  return {
+    days: Math.floor(minutesLeft / 1440),
+    hours: Math.floor((minutesLeft % 1440) / 60),
+    minutes: minutesLeft % 60,
+  }
+}
+
+function NewYearCountdown({ endDate }) {
+  const [remaining, setRemaining] = useState(() => nextNewYearCountdown(endDate))
+
+  useEffect(() => {
+    const update = () => setRemaining(nextNewYearCountdown(endDate))
+    const timer = window.setInterval(update, 60000)
+    return () => window.clearInterval(timer)
+  }, [endDate])
+
+  if (!remaining) return null
+  return (
+    <p className="seasonal-countdown" role="timer" aria-label="Time remaining until New Year">
+      New Year in {remaining.days}d {remaining.hours}h {remaining.minutes}m
+    </p>
+  )
+}
+
+function Hero({ images, theme, seasonalExperience }) {
+  const defaultImages = [
+    { id: 'hero-festival', url: asset('stadium-festival-night.jpg') },
+    { id: 'hero-led', url: asset('high-definition-led-screens.jpg') },
+  ]
+  const slides = images.length ? images : defaultImages
+
+  return (
+    <section
+      className="hero-section"
+      id="home"
+      aria-labelledby="hero-title"
+      data-theme={theme}
+      data-occasion={seasonalExperience?.type}
+    >
+      <ImageSlideshow images={slides} label="Homepage" className="hero-image" />
+      {seasonalExperience && seasonalExperience.animation !== 'none' && (
+        <SeasonalDecorations animation={seasonalExperience.animation} />
+      )}
+      <div className="hero-content">
+        {seasonalExperience && (
+          <p className="seasonal-greeting" role="status">
+            {seasonalExperience.greeting || seasonalExperience.title}
+          </p>
+        )}
+        <p className="eyebrow hero-eyebrow">Revolution Events · Tanzania</p>
+        <h1 id="hero-title">
+          Beyond events.
+          <br />
+          We engineer <span>experiences.</span>
+        </h1>
+        <p className="hero-copy">
+          We design, produce and deliver extraordinary experiences for brands,
+          corporations and institutions across Tanzania and beyond.
+        </p>
+        <div className="hero-actions">
+          <a className="button button-primary" href="#contact">
+            Start a project <span aria-hidden="true">↗</span>
+          </a>
+          <a className="button button-outline" href="#work">
+            Explore our work <span aria-hidden="true">↓</span>
+          </a>
+        </div>
+        {seasonalExperience?.showCountdown && seasonalExperience.type === 'new-year' && (
+          <NewYearCountdown endDate={seasonalExperience.endDate} />
+        )}
+      </div>
+      <p className="hero-caption">Creative production · Visual technology · Live experiences</p>
+      <a className="hero-scroll" href="#about" aria-label="Scroll to About">
+        <span />
+      </a>
+    </section>
+  )
+}
+
+function About({ theme }) {
+  return (
+    <section className="about-section section-pad" id="about" data-theme={theme}>
+      <div className="page-shell about-layout">
+        <div className="about-statement">
+          <p className="eyebrow">The Revolution difference</p>
+          <h2>More than events. We engineer experiences.</h2>
+        </div>
+        <div className="about-copy">
+          <p>
+            Two decades of innovation. Endless possibilities. From state of the art
+            LED screens and immersive projection mapping to spectacular fireworks,
+            live concerts, and luxury corporate galas, we engineer experiences that
+            leave a lasting impression.
+          </p>
+          <p className="about-quote">Creative thinking. Technical precision.</p>
+          <a className="text-link" href="#services">
+            Discover what we do <span aria-hidden="true">↗</span>
+          </a>
+        </div>
+      </div>
+      <div className="about-pillars page-shell" aria-label="Our approach">
+        {[
+          ['01', 'Precision in Every Detail', 'From concept to execution, we deliver meticulous planning, seamless logistics and exceptional attention to detail.'],
+          ['02', 'Advanced LED Screen Solutions', 'High-resolution LED displays and dynamic visual technology that transform spaces and elevate audience experiences.'],
+          ['03', 'Spectacular Visual Experiences', 'From professional pyrotechnics and fireworks to immersive projection mapping and innovative stage design, we bring creativity to life.'],
+          ['04', 'Excellence in Execution', 'Reliable, timely and seamless event delivery, backed by technical expertise and a commitment to safety.'],
+          ['05', 'Trusted by Industry Leaders', 'The preferred event production partner for leading brands, government institutions and international organisations.'],
+          ['06', 'Over 20 Years of Excellence', 'Pioneering large-scale and premium event experiences across Tanzania and beyond for over two decades.'],
+        ].map(([number, title, description]) => (
+          <article className="pillar-item" key={number}>
+            <span className="pillar-number">{number}</span>
+            <div>
+              <h3>{title}</h3>
+              <p>{description}</p>
+            </div>
+          </article>
+        ))}
+      </div>
+    </section>
+  )
+}
+
+function Services({ services, theme }) {
+  return (
+    <section className="services-section section-pad" id="services" data-theme={theme}>
+      <div className="page-shell">
+        <SectionIntro
+          eyebrow="What we do"
+          title="Our expertise"
+          description="Five specialised disciplines. One commitment to excellence. From advanced LED screen solutions to spectacular visual effects and immersive event production, we engineer extraordinary experiences across Tanzania and beyond."
+        />
+        <div className="service-grid">
+          {orderServices(services).map((service, index) => (
+            <article className="service-card" key={service.id || service.number || service.title}>
+              <div className="service-image">
+                {service.image && (
+                  <img
+                    src={asset(service.image)}
+                    alt={service.alt || ''}
+                    loading="lazy"
+                    width="760"
+                    height="520"
+                  />
+                )}
+                <span className="service-number">{String(index + 1).padStart(2, '0')}</span>
+              </div>
+              <div className="service-content">
+                <h3>{service.title}</h3>
+                <p>{service.description}</p>
+              </div>
+            </article>
+          ))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function Technology({ services, projects, images, theme }) {
+  const ledService = services.find((service) => /led|av/i.test(service.title))
+  const ledServiceImages = ledService?.image
+    ? [{
+      id: ledService.id || 'led-service',
+      url: ledService.image,
+      alt: ledService.alt,
+    }]
+    : [{
+      id: 'default-led-service',
+      url: 'high-definition-led-screens.jpg',
+      alt: 'LED screen installation',
+    }]
+  const projectImages = projects
+    .filter((project) => (
+      project.category === 'stage'
+      || /\b(?:led|av|stage|screen)\b/i.test(
+        `${project.data?.type || project.type || ''} ${project.title || ''} ${project.alt || project.data?.alt || ''}`,
+      )
+    ))
+    .map((project) => ({
+      id: project.id || project.slug || project.title,
+      url: project.image,
+      alt: project.alt || project.data?.alt,
+    }))
+  const allImages = [
+    ...ledServiceImages,
+    ...projectImages,
+    ...images,
+  ]
+  const seenImageUrls = new Set()
+  const slides = allImages.filter((image) => {
+    if (!image.url || seenImageUrls.has(image.url)) return false
+    seenImageUrls.add(image.url)
+    return true
+  })
+
+  return (
+    <section className="technology-section" id="led-av" data-theme={theme}>
+      <ImageSlideshow images={slides} label="LED and AV" className="technology-image" />
+      <div className="technology-content">
+        <p className="eyebrow">LED &amp; visual technology</p>
+        <h2>When the screen becomes the experience.</h2>
+        <p>
+          Visual technology works best when it belongs to the story. We bring
+          LED display and event visuals into the wider creative and production
+          plan.
+        </p>
+        <p className="technology-note">
+          Equipment specifications and availability are confirmed for each brief.
+        </p>
+        <a className="text-link" href="#work">Explore our gallery <span aria-hidden="true">↗</span></a>
+      </div>
+    </section>
+  )
+}
+
+function Work({ projects, theme }) {
+  const [filter, setFilter] = useState('all')
+  const shownProjects = projects.filter((project) => {
+    if (filter === 'all') return true
+    if (filter === 'venues-effects') return ['venues', 'effects'].includes(project.category)
+    return project.category === filter
+  })
+
+  return (
+    <section className="work-section section-pad" id="work" data-theme={theme}>
+      <div className="page-shell">
+        <SectionIntro
+          eyebrow="Our work"
+          title="Made for the moment."
+          description="A selection of production imagery from the existing project library. Project details are shared only when confirmed."
+        />
+        <div className="work-filters" role="group" aria-label="Filter work by category">
+          {filters.map(({ label, value }) => (
+            <button
+              className={filter === value ? 'filter-button is-selected' : 'filter-button'}
+              type="button"
+              key={value}
+              aria-pressed={filter === value}
+              onClick={() => setFilter(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div className="work-grid" aria-live="polite">
+          {shownProjects.map((project) => {
+            const slug = project.slug || slugify(project.title)
+            return (
+              <article className="work-card" key={project.id || project.image}>
+                <a className="work-card-link" href={`${baseUrl}work/${encodeURIComponent(slug)}`}>
+                  <div className="work-image">
+                    {project.image && (
+                      <img
+                        src={asset(project.image)}
+                        alt={project.alt || ''}
+                        loading="lazy"
+                        width="900"
+                        height="650"
+                      />
+                    )}
+                  </div>
+                  <div className="work-caption">
+                    <p className="work-type">{project.data?.type || project.type}</p>
+                    <h3>{project.title}</h3>
+                    <span className="work-card-cta">View project <span aria-hidden="true">↗</span></span>
+                  </div>
+                </a>
+              </article>
+            )
+          })}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+function ClientMarks({ clients, theme }) {
+  const [clientPage, setClientPage] = useState(0)
+  const [clientsPerPage, setClientsPerPage] = useState(() => {
+    if (typeof window === 'undefined') return 12
+    if (window.innerWidth >= 1080) return 12
+    if (window.innerWidth >= 760) return 6
+    return 4
+  })
+  const [isClientVisible, setIsClientVisible] = useState(false)
+  const clientSectionRef = useRef(null)
+  const clientPages = []
+
+  for (let index = 0; index < clients.length; index += clientsPerPage) {
+    clientPages.push(clients.slice(index, index + clientsPerPage))
+  }
+
+  const pageCount = Math.max(clientPages.length, 1)
+  const activePage = Math.min(clientPage, pageCount - 1)
+
+  useEffect(() => {
+    const updatePageSize = () => {
+      const nextSize = window.innerWidth >= 1080 ? 12 : window.innerWidth >= 760 ? 6 : 4
+      setClientsPerPage((currentSize) => (
+        currentSize === nextSize ? currentSize : nextSize
+      ))
+      setClientPage((currentPage) => {
+        const nextPageCount = Math.max(Math.ceil(clients.length / nextSize), 1)
+        return Math.min(currentPage, nextPageCount - 1)
+      })
+    }
+    window.addEventListener('resize', updatePageSize)
+    return () => window.removeEventListener('resize', updatePageSize)
+  }, [clients.length])
+
+  useEffect(() => {
+    const section = clientSectionRef.current
+    if (!section) return undefined
+    const observer = new IntersectionObserver(
+      ([entry]) => setIsClientVisible(entry.isIntersecting),
+      { threshold: 0.25 },
+    )
+    observer.observe(section)
+    return () => observer.disconnect()
+  }, [])
+
+  useEffect(() => {
+    if (
+      pageCount < 2
+      || !isClientVisible
+      || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) return undefined
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return
+      setClientPage((currentPage) => (currentPage + 1) % pageCount)
+    }, 8000)
+    return () => window.clearInterval(timer)
+  }, [isClientVisible, pageCount])
+
+  function moveClientPage(direction) {
+    setClientPage((currentPage) => (
+      (currentPage + direction + pageCount) % pageCount
+    ))
+  }
+
+  const visibleDotPages = pageCount <= 7
+    ? clientPages.map((_, pageIndex) => pageIndex)
+    : Array.from({ length: 7 }, (_, offset) => {
+      const start = Math.max(0, Math.min(activePage - 3, pageCount - 7))
+      return start + offset
+    })
+
+  return (
+    <section
+      className="client-section section-pad"
+      data-theme={theme}
+      aria-labelledby="client-title"
+      ref={clientSectionRef}
+    >
+      <div className="page-shell">
+        <div className="client-heading">
+          <p className="eyebrow">Our clientele</p>
+          <h2 id="client-title">Trusted by the <span>best</span></h2>
+          <p>
+            Tanzania's leading brands and international organisations trust Revolution Events
+            to deliver the extraordinary.
+          </p>
+        </div>
+        <div className="client-carousel" aria-label="Revolution Events client logos" aria-live="polite">
+          <div
+            className="client-carousel-track"
+            style={{ transform: `translateX(-${activePage * 100}%)` }}
+          >
+            {clientPages.map((pageClients, pageIndex) => (
+              <div
+                className="client-page"
+                key={`client-page-${pageIndex}`}
+                aria-hidden={pageIndex !== activePage}
+              >
+                <div className="client-grid" role="list">
+                  {pageClients.map((client) => (
+                    <div className="client-mark" role="listitem" key={client.id || client.name}>
+                      {client.image
+                        ? <img src={asset(client.image)} alt={client.alt || client.name} loading="lazy" />
+                        : <span>{client.name || client.title}</span>}
+                      <span className="client-name">{client.name || client.title}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+        {pageCount > 1 && (
+          <div className="client-carousel-controls">
+            <button type="button" aria-label="Previous client logos" onClick={() => moveClientPage(-1)}>
+              <span aria-hidden="true">←</span>
+            </button>
+            <div className="client-carousel-dots" role="group" aria-label="Choose client logo page">
+              {visibleDotPages.map((pageIndex) => (
+                <button
+                  type="button"
+                  key={`client-dot-${pageIndex}`}
+                  className={pageIndex === activePage ? 'is-active' : ''}
+                  aria-label={`Show client logos page ${pageIndex + 1}`}
+                  aria-current={pageIndex === activePage ? 'page' : undefined}
+                  onClick={() => setClientPage(pageIndex)}
+                >
+                  <span aria-hidden="true" />
+                </button>
+              ))}
+            </div>
+            <button type="button" aria-label="Next client logos" onClick={() => moveClientPage(1)}>
+              <span aria-hidden="true">→</span>
+            </button>
+          </div>
+        )}
+      </div>
+    </section>
+  )
+}
+
+function Insights({ posts, theme }) {
+  return (
+    <section className="insights-section section-pad" id="insights" data-theme={theme}>
+      <div className="page-shell insights-layout">
+        <div>
+          <p className="eyebrow">Insights</p>
+          <h2>Notes from the world of live experiences.</h2>
+        </div>
+        {posts.length ? (
+          <div className="insights-cards">
+            {posts.map((post) => (
+              <article className="insight-card" key={post.id}>
+                {post.image && <img src={asset(post.image)} alt={post.alt || ''} loading="lazy" />}
+                <p className="eyebrow">{post.publishedAt || post.category || 'News'}</p>
+                <h3>{post.title}</h3>
+                {post.excerpt && <p>{post.excerpt}</p>}
+                {post.body && <p>{post.body}</p>}
+              </article>
+            ))}
+          </div>
+        ) : (
+          <p>
+            There are no approved articles to publish yet. Company news and
+            stories can be added when editorial content is available.
+          </p>
+        )}
+      </div>
+    </section>
+  )
+}
+
+function Contact({ services, theme }) {
+  const [mailNotice, setMailNotice] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+
+  const handleSubmit = async (event) => {
+    event.preventDefault()
+    const form = event.currentTarget
+    const formData = new FormData(form)
+    setSubmitting(true)
+    setMailNotice('')
+    try {
+      const bootstrapResponse = await fetch(`${import.meta.env.BASE_URL}api/public/bootstrap`)
+      if (!bootstrapResponse.ok) throw new Error('The enquiry service is not ready. Refresh the page and try again.')
+      const bootstrap = await bootstrapResponse.json()
+      const response = await fetch(`${import.meta.env.BASE_URL}api/public/enquiries`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': bootstrap.csrfToken,
+        },
+        body: JSON.stringify({
+          name: formData.get('name'),
+          company: formData.get('company'),
+          email: formData.get('email'),
+          phone: formData.get('phone'),
+          eventType: formData.get('eventType'),
+          eventDate: formData.get('eventDate'),
+          location: formData.get('location'),
+          attendance: formData.get('attendance'),
+          services: formData.getAll('services'),
+          budget: formData.get('budget'),
+          description: formData.get('description'),
+        }),
+      })
+      const result = await response.json()
+      if (!response.ok) throw new Error(result.error || 'The enquiry could not be submitted.')
+      const emailNotice = result.notificationStatus === 'not-configured'
+        ? ' Email notifications are not configured; the team can view it in the admin dashboard.'
+        : result.notificationStatus === 'failed'
+          ? ' The enquiry is stored, but its email notification could not be sent.'
+          : ''
+      setMailNotice(`${result.message}${emailNotice}`)
+      form.reset()
+    } catch (error) {
+      console.error('Enquiry submission failed:', error)
+      setMailNotice(error.message || 'The enquiry could not be submitted. Please try again.')
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  return (
+    <section className="contact-section section-pad" id="contact" data-theme={theme}>
+      <div className="page-shell contact-layout">
+        <div className="contact-copy">
+          <p className="eyebrow">Start a project</p>
+          <h2>Have a big idea? Let’s build it.</h2>
+          <p>
+            Tell us what you are planning. Share the brief and we can continue
+            the conversation directly.
+          </p>
+          <div className="contact-details">
+            <a href="mailto:info@revolutionevents.co.tz">info@revolutionevents.co.tz</a>
+            <a href="tel:+255699846887">+255 699 846 887</a>
+            <a href="tel:+255760838487">+255 760 838 487</a>
+            <span>Dar es Salaam, Tanzania</span>
+          </div>
+        </div>
+
+        <form className="enquiry-form" onSubmit={handleSubmit}>
+          <div className="form-heading">
+            <p className="eyebrow">Project enquiry</p>
+            <h3>Tell us about your event</h3>
+          </div>
+          <div className="form-grid">
+            <label>
+              Full name <span aria-hidden="true">*</span>
+              <input name="name" autoComplete="name" required />
+            </label>
+            <label>
+              Company or organization
+              <input name="company" autoComplete="organization" />
+            </label>
+            <label>
+              Email address <span aria-hidden="true">*</span>
+              <input name="email" type="email" autoComplete="email" required />
+            </label>
+            <label>
+              Phone or WhatsApp
+              <input name="phone" type="tel" autoComplete="tel" />
+            </label>
+            <label>
+              Event type
+              <input name="eventType" />
+            </label>
+            <label>
+              Event date
+              <input name="eventDate" type="date" />
+            </label>
+            <label>
+              Event location
+              <input name="location" autoComplete="address-level2" />
+            </label>
+            <label>
+              Expected attendance
+              <input name="attendance" type="number" min="1" inputMode="numeric" />
+            </label>
+            <fieldset className="service-options">
+              <legend>Services you are interested in</legend>
+              {orderServices(services).map((service) => (
+                <label key={service.id || service.number || service.title}>
+                  <input type="checkbox" name="services" value={service.title} />
+                  <span>{service.title}</span>
+                </label>
+              ))}
+            </fieldset>
+            <label>
+              Estimated budget (optional)
+              <input name="budget" />
+            </label>
+            <label className="form-full">
+              Project description <span aria-hidden="true">*</span>
+              <textarea name="description" rows="5" required />
+            </label>
+          </div>
+          <button className="button button-primary form-submit" type="submit" disabled={submitting}>
+            {submitting ? 'Sending enquiry…' : 'Send enquiry'} <span aria-hidden="true">↗</span>
+          </button>
+          <p className="form-disclaimer">
+            Your enquiry is stored for the Revolution Events team to review.
+          </p>
+          <p className="form-status" role="status" aria-live="polite">{mailNotice}</p>
+        </form>
+      </div>
+    </section>
+  )
+}
+
+function Footer({ isSubpage = false, theme = 'night' }) {
+  const sectionLink = (href) => isSubpage ? `${baseUrl}${href}` : href
+
+  return (
+    <footer className="site-footer" data-theme={theme}>
+      <div className="page-shell footer-main">
+        <div className="footer-brand">
+          <a className="brand" href={sectionLink('#home')} aria-label="Revolution Events home">
+            <img src={asset('logo2.png')} alt="Revolution Events" width="184" height="58" />
+          </a>
+          <p>Beyond events. We engineer experiences.</p>
+        </div>
+        <div className="footer-links">
+          <p className="eyebrow">Explore</p>
+          {navigation.map(({ label, href }) => (
+            <a href={sectionLink(href)} key={href}>{label}</a>
+          ))}
+          <a href={`${baseUrl}privacy`}>Privacy policy</a>
+        </div>
+        <div className="footer-contact">
+          <p className="eyebrow">Contact</p>
+          <a href="mailto:info@revolutionevents.co.tz">info@revolutionevents.co.tz</a>
+          <a href="tel:+255699846887">+255 699 846 887</a>
+          <a href="tel:+255760838487">+255 760 838 487</a>
+          <span>Dar es Salaam, Tanzania</span>
+        </div>
+      </div>
+      <div className="footer-bottom">
+        <div className="page-shell">
+          <span>© {new Date().getFullYear()} Revolution Events Ltd.</span>
+          <a href={sectionLink('#home')}>Back to top ↑</a>
+        </div>
+      </div>
+    </footer>
+  )
+}
+
+function Testimonials({ testimonials, theme }) {
+  if (!testimonials.length) return null
+  return (
+    <section className="testimonials-section section-pad" aria-labelledby="testimonials-title" data-theme={theme}>
+      <div className="page-shell">
+        <SectionIntro id="testimonials-title" eyebrow="Client voices" title="Experiences, in their words." />
+        <div className="testimonial-grid">
+          {testimonials.map((item) => (
+            <figure className="testimonial-card" key={item.id}>
+              <blockquote>{item.quote || item.description}</blockquote>
+              <figcaption>
+                <strong>{item.person || item.title}</strong>
+                {item.organization && <span>{item.organization}</span>}
+              </figcaption>
+            </figure>
+          ))}
+        </div>
+      </div>
+    </section>
+  )
+}
+
+export default function App() {
+  const basePath = baseUrl === '/' ? '' : baseUrl.replace(/\/+$/, '')
+  const path = window.location.pathname.slice(basePath.length).replace(/^\/+|\/+$/g, '')
+  if (path === 'admin') return <AdminApp />
+  if (path === 'privacy') return <PrivacyPage />
+  const projectMatch = path.match(/^work\/([^/]+)$/)
+  if (projectMatch) return <ProjectPage slug={projectMatch[1]} />
+
+  return <PublicWebsite />
+}
+
+function PrivacyPage() {
+  const appearance = useWebsiteAppearance()
+  const theme = resolvePageTheme(appearance, 'privacy')
+  usePageMetadata(
+    'Privacy Policy | Revolution Events',
+    'How Revolution Events handles information submitted through the website.',
+    'privacy',
+  )
+
+  return (
+    <div className="public-site" data-theme={appearance.defaultTheme}>
+      <Header isSubpage theme={theme} />
+      <main className="legal-page section-pad" data-theme={theme}>
+        <div className="page-shell legal-content">
+          <p className="eyebrow">Privacy</p>
+          <h1>Privacy policy</h1>
+          <p className="legal-review-note">
+            Draft for review before production launch. Hosting location and formal data-retention
+            periods have not yet been confirmed.
+          </p>
+          <p>This draft has not yet been approved for publication.</p>
+          <h2>Information we collect</h2>
+          <p>
+            If you submit an event enquiry, we collect the details you provide, such as your name,
+            company or organization, email address, telephone number, event type, event date and
+            location, expected attendance, selected services, budget and project description.
+            Please do not include sensitive personal information in the enquiry form.
+          </p>
+          <h2>How we use it</h2>
+          <p>
+            We use enquiry details to respond to your request, assess and plan a proposed event,
+            and communicate with you about that work. Enquiries are stored in the website content
+            system for authorized Revolution Events administrators to review.
+          </p>
+          <h2>Storage and sharing</h2>
+          <p>
+            The website is configured to store enquiries on its application server. Email
+            notifications are currently disabled. If email notifications or other service
+            providers are enabled later, relevant information may be processed by those providers
+            to deliver the service. The production hosting provider and hosting location have not
+            yet been selected.
+          </p>
+          <h2>Cookies and external services</h2>
+          <p>
+            The public site does not use advertising or analytics cookies. The enquiry form uses a
+            necessary session cookie to protect submissions. Google Fonts may receive technical
+            information, such as your IP address and browser details, when your browser requests
+            the site fonts.
+          </p>
+          <h2>Retention and your choices</h2>
+          <p>
+            Enquiries are not automatically deleted by the website. Authorized administrators can
+            delete them, but a formal retention period must be set by Revolution Events before
+            production launch. To ask about, correct or request deletion of information you have
+            submitted, contact us using the details below.
+          </p>
+          <h2>Contact</h2>
+          <p>
+            For privacy questions, email <a href="mailto:info@revolutionevents.co.tz">
+              info@revolutionevents.co.tz
+            </a>.
+          </p>
+        </div>
+      </main>
+      <Footer isSubpage theme={theme} />
+    </div>
+  )
+}
+
+function ProjectPage({ slug }) {
+  const appearance = useWebsiteAppearance()
+  const theme = resolvePageTheme(appearance, 'project')
+  const bundledProject = defaultProjects.find((project, index) => (
+    slug === slugify(project.title) || slug === `${slugify(project.title)}-${index + 1}`
+  ))
+  const [project, setProject] = useState(null)
+  const [connectionState, setConnectionState] = useState('loading')
+  const projectTitle = project?.title || bundledProject?.title || 'Project'
+  const description = project?.description
+    || project?.excerpt
+    || 'A Revolution Events production project.'
+
+  usePageMetadata(
+    `${projectTitle} | Revolution Events`,
+    description,
+    `work/${encodeURIComponent(slug)}`,
+  )
+
+  useEffect(() => {
+    let active = true
+    fetch(`${baseUrl}api/public/content`)
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Could not load published project details.')
+        return response.json()
+      })
+      .then((publishedContent) => {
+        if (!active) return
+        const foundProject = publishedContent.projects.find((item) => item.slug === slug)
+        setProject(foundProject || null)
+        setConnectionState(foundProject ? 'connected' : 'not-found')
+      })
+      .catch((error) => {
+        if (!active) return
+        console.error('Published project could not be loaded:', error)
+        setProject(bundledProject || null)
+        setConnectionState('offline')
+      })
+    return () => { active = false }
+  }, [bundledProject, slug])
+
+  if (connectionState === 'not-found' || (!project && connectionState !== 'loading')) {
+    return (
+      <div className="public-site" data-theme={appearance.defaultTheme}>
+        <Header isSubpage theme={theme} />
+        <main className="legal-page section-pad" data-theme={theme}>
+          <div className="page-shell legal-content">
+            <p className="eyebrow">Project</p>
+            <h1>Project not found</h1>
+            <p>This project may have been removed or is not currently published.</p>
+            <a className="text-link" href={`${baseUrl}#work`}>Return to our work</a>
+          </div>
+        </main>
+        <Footer isSubpage theme={theme} />
+      </div>
+    )
+  }
+
+  return (
+    <div className="public-site" data-theme={appearance.defaultTheme}>
+      <Header isSubpage theme={theme} />
+      <main className="project-page section-pad" data-theme={theme}>
+        <div className="page-shell">
+          <p className="eyebrow">{project?.data?.type || project?.type || 'Our work'}</p>
+          <h1>{projectTitle}</h1>
+          {connectionState === 'offline' && (
+            <p className="content-connectivity-note" role="status">
+              The project service is unavailable. Showing bundled project information.
+            </p>
+          )}
+          {project?.image && (
+            <img className="project-feature-image" src={asset(project.image)} alt={project.alt || ''} />
+          )}
+          <div className="project-description">
+            <p>{description}</p>
+            {project?.body && <p>{project.body}</p>}
+            <p>For more information about a similar production, please <a href={`${baseUrl}#contact`}>contact our team</a>.</p>
+          </div>
+        </div>
+      </main>
+      <Footer isSubpage theme={theme} />
+    </div>
+  )
+}
+
+function PublicWebsite() {
+  const appearance = useWebsiteAppearance()
+  const homeTheme = resolvePageTheme(appearance, 'home')
+  usePageMetadata(
+    'Revolution Events — We Engineer Experiences',
+    'Revolution Events designs, produces and delivers extraordinary experiences for brands, corporations and institutions across Tanzania and beyond.',
+  )
+  const [content, setContent] = useState({
+    services: defaultServices,
+    projects: defaultProjects,
+    clients: defaultClients,
+    heroImages: [],
+    ledAvImages: [],
+    seasonalExperience: null,
+    posts: [],
+    testimonials: [],
+  })
+  const [connectionState, setConnectionState] = useState('loading')
+
+  useEffect(() => {
+    let active = true
+    fetch(`${import.meta.env.BASE_URL}api/public/content`, { cache: 'no-store' })
+      .then(async (response) => {
+        if (!response.ok) throw new Error('Could not load published website content.')
+        return response.json()
+      })
+      .then((publishedContent) => {
+        if (!active) return
+        setContent({
+          services: publishedContent.services,
+          projects: publishedContent.projects,
+          clients: publishedContent.clients,
+          heroImages: publishedContent.heroImages || [],
+          ledAvImages: publishedContent.ledAvImages || [],
+          seasonalExperience: publishedContent.seasonalExperience || null,
+          posts: publishedContent.posts,
+          testimonials: publishedContent.testimonials,
+        })
+        setConnectionState('connected')
+      })
+      .catch((error) => {
+        if (!active) return
+        console.error('Published content could not be loaded:', error)
+        setConnectionState('offline')
+      })
+    return () => { active = false }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    const refreshSeasonalExperience = async () => {
+      if (document.visibilityState !== 'visible') return
+      try {
+        const response = await fetch(`${import.meta.env.BASE_URL}api/public/seasonal`, { cache: 'no-store' })
+        if (!response.ok) throw new Error('Could not refresh the seasonal experience.')
+        const result = await response.json()
+        if (active) {
+          setContent((current) => ({
+            ...current,
+            heroImages: result.heroImages,
+            seasonalExperience: result.seasonalExperience,
+          }))
+        }
+      } catch (error) {
+        console.error('Seasonal experience could not be refreshed:', error)
+      }
+    }
+    const timer = window.setInterval(refreshSeasonalExperience, 60000)
+    const handleSeasonalUpdate = (event) => {
+      if (event.key === websiteAppearanceUpdateKey) refreshSeasonalExperience()
+    }
+    window.addEventListener('focus', refreshSeasonalExperience)
+    document.addEventListener('visibilitychange', refreshSeasonalExperience)
+    window.addEventListener('storage', handleSeasonalUpdate)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refreshSeasonalExperience)
+      document.removeEventListener('visibilitychange', refreshSeasonalExperience)
+      window.removeEventListener('storage', handleSeasonalUpdate)
+    }
+  }, [])
+
+  return (
+    <div className="public-site" data-theme={appearance.defaultTheme}>
+      <a className="skip-link" href="#main-content">Skip to content</a>
+      <Header theme={homeTheme} />
+      {connectionState === 'offline' && (
+        <p className="content-connectivity-note" role="status">
+          The live content service is unavailable. The bundled website content is shown instead.
+        </p>
+      )}
+      <main id="main-content" data-theme={homeTheme}>
+        <Hero
+          images={content.heroImages}
+          theme={resolvePageTheme(appearance, 'home')}
+          seasonalExperience={content.seasonalExperience}
+        />
+        <About theme={resolvePageTheme(appearance, 'about', homeTheme)} />
+        <Services services={content.services} theme={resolvePageTheme(appearance, 'services', homeTheme)} />
+        <Technology
+          services={content.services}
+          projects={content.projects}
+          images={content.ledAvImages}
+          theme={resolvePageTheme(appearance, 'ledAv', homeTheme)}
+        />
+        <Work projects={content.projects} theme={resolvePageTheme(appearance, 'work', homeTheme)} />
+        <ClientMarks clients={content.clients} theme={resolvePageTheme(appearance, 'clients', homeTheme)} />
+        <Testimonials
+          testimonials={content.testimonials}
+          theme={resolvePageTheme(appearance, 'testimonials', homeTheme)}
+        />
+        <Insights posts={content.posts} theme={resolvePageTheme(appearance, 'insights', homeTheme)} />
+        <Contact services={content.services} theme={resolvePageTheme(appearance, 'contact', homeTheme)} />
+      </main>
+      <Footer theme={homeTheme} />
+    </div>
+  )
+}

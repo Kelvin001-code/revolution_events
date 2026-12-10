@@ -21,28 +21,28 @@ function Services() {
       num: '01',
       title: 'Fireworks & Pyrotechnics',
       desc: 'Spectacular aerial and ground displays for weddings, corporate events, and celebrations. ISO certified safety standards.',
-      image: '/fireworks & pyrotechnics.jpg'
+      image: '/fireworks-pyrotechnics.jpg'
     },
     {
       type: 'led',
       num: '02',
       title: 'High-definition LED Screens',
       desc: 'High-resolution indoor and outdoor LED walls for impactful presentations and visual displays.',
-      image: '/high-definition LED screens.jpg'
+      image: '/high-definition-led-screens.jpg'
     },
     {
       type: 'projection',
       num: '03',
       title: 'Projection Mapping',
       desc: 'Transform any surface into a dynamic canvas with cutting-edge 3D projection technology.',
-      image: '/projection mapping.jpg'
+      image: '/projection-mapping.jpg'
     },
     {
       type: 'vfx',
       num: '04',
       title: 'Visual Effects',
       desc: 'Fog, confetti, lasers, and special effects that create memorable moments.',
-      image: '/visual effects.jpg'
+      image: '/visual-effects.jpg'
     },
     {
       type: 'marquee',
@@ -50,7 +50,7 @@ function Services() {
       title: 'Marquee & Tent Hire',
       desc: 'Elegant marquees and tents for outdoor events, providing shelter with style.',
       specs: true,
-      image: '/marquee & tent hire.png'
+      image: '/marquee-tent-hire.png'
     }
   ]
 

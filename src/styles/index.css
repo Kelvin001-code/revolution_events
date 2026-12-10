@@ -866,14 +866,14 @@ img { max-width:100%; display:block; }
   transform:scale(1.15);
   filter:brightness(0.5) saturate(0.8) contrast(1.4);
 }
-.wg-bg1 { background-image: url('/building light art show.jpg'); background-size: cover; background-position: center; background-repeat: no-repeat; }
-.wg-bg2 { background-image: url('/stadium festival night.jpg'); background-size: cover; background-position: center; background-repeat: no-repeat; }
-.wg-bg3 { background-image: url('/international concert stage.jpg'); background-size: cover; background-position: center; background-repeat: no-repeat; }
-.wg-bg4 { background-image: url('/productlaunch vfx.jpg'); background-size: cover; background-position: center; background-repeat: no-repeat; }
-.wg-bg5 { background-image: url('/stadium fireworks display.jpg'); background-size: cover; background-position: center; background-repeat: no-repeat; }
-.wg-bg6 { background-image: url('/indoor pyro show.jpg'); background-size: cover; background-position: center; background-repeat: no-repeat; }
-.wg-bg7 { background-image: url('/corporate keynote event.jpg'); background-size: cover; background-position: center; background-repeat: no-repeat; }
-.wg-bg8 { background-image: url('/luxuary gala tent.webp'); background-size: cover; background-position: center; background-repeat: no-repeat; }
+.wg-bg1 { background-image: url('/building-light-art-show.jpg'); background-size: cover; background-position: center; background-repeat: no-repeat; }
+.wg-bg2 { background-image: url('/stadium-festival-night.jpg'); background-size: cover; background-position: center; background-repeat: no-repeat; }
+.wg-bg3 { background-image: url('/international-concert-stage.jpg'); background-size: cover; background-position: center; background-repeat: no-repeat; }
+.wg-bg4 { background-image: url('/product-launch-vfx.jpg'); background-size: cover; background-position: center; background-repeat: no-repeat; }
+.wg-bg5 { background-image: url('/stadium-fireworks-display.jpg'); background-size: cover; background-position: center; background-repeat: no-repeat; }
+.wg-bg6 { background-image: url('/indoor-pyro-show.jpg'); background-size: cover; background-position: center; background-repeat: no-repeat; }
+.wg-bg7 { background-image: url('/corporate-keynote-event.jpg'); background-size: cover; background-position: center; background-repeat: no-repeat; }
+.wg-bg8 { background-image: url('/luxury-gala-tent.webp'); background-size: cover; background-position: center; background-repeat: no-repeat; }
 .wg-overlay {
   position:absolute; inset:0; z-index:2;
   background: linear-gradient(to top,
