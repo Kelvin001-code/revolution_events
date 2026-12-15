@@ -14,7 +14,12 @@ export default defineConfig(({ mode }) => {
     server: {
       allowedHosts: ['thirstiest-divina-noncentrally.ngrok-free.dev', 'unboring-evelia-topologic.ngrok-free.dev'],
       proxy: {
-        [`${proxyBasePath}/api`]: 'http://127.0.0.1:3001',
+        [`${proxyBasePath}/api`]: {
+          target: 'http://127.0.0.1:8000',
+          rewrite: (requestPath) => proxyBasePath
+            ? requestPath.slice(proxyBasePath.length)
+            : requestPath,
+        },
       },
     },
   }

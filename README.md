@@ -1,86 +1,78 @@
 # Revolution Events Website
 
-Responsive React/Vite website with a self-hosted Express API, SQLite content store, administrator dashboard and persistent enquiry handling. The existing black, red and white visual identity is retained.
+Responsive React/Vite website with a FastAPI CMS, SQLAlchemy database layer, administrator dashboard and persistent enquiry handling. The public content model is a categorized photo gallery with client logos, not project detail pages.
 
 ## Requirements
 
 - Node.js 20.19+ (or 22.12+) and npm.
-- A persistent writable disk for the database and uploaded images.
+- Python 3.12+.
+- Persistent writable database storage; uploaded image bytes are stored in the database.
 
-## Local development (PowerShell)
+## Local setup (PowerShell)
 
 ```powershell
 npm install
 Copy-Item .env.example .env
-npm run admin:create
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+npm run db:migrate
 npm run dev
 ```
 
-Create the first administrator in the terminal prompt; the default email is `admin@revolutionevents.co.tz` (press Enter to accept it), and the password is hidden while typing and must be at least 14 characters. Existing `webadmin@revolutionevents.co.tz` accounts are migrated to the default email without changing their password. `npm run dev` starts the API and Vite together and opens the site. Visit:
+`npm run dev` starts FastAPI on `127.0.0.1:8000` and Vite on port 5173. Visit the website at `http://localhost:5173/revolution_events/` and the admin at `http://localhost:5173/revolution_events/admin`. For the root path used by a custom domain, set both `BASE_PATH=/` and `VITE_BASE_PATH=/` in `.env`, then restart the dev server.
 
-- Website: `http://localhost:5173/revolution_events/`
-- Admin: `http://localhost:5173/revolution_events/admin`
+The existing local SQLite database is adopted by Alembic without replacing its content. Back it up before running migrations. The migration renames the legacy admin email to `admin@revolutionevents.co.tz` when needed and refuses to proceed if both legacy and current accounts exist. Existing passwords are retained. To add an administrator, use `npm run admin:create`; it prompts for an email, name and a confirmed 8–128 character password containing an uppercase letter, a lowercase letter, a number and a symbol.
 
-The initial database is seeded with the existing service and client-mark entries. New content is saved as a draft until published in the admin.
+## CMS features
 
-For a root-path configuration (as used by `revolutionevents.co.tz`) in a PowerShell session, set both paths before starting:
-
-```powershell
-$env:BASE_PATH = '/'
-$env:VITE_BASE_PATH = '/'
-npm run dev
-```
-
-In another terminal, use `Remove-Item Env:BASE_PATH, Env:VITE_BASE_PATH` to return to the default `/revolution_events/` path.
-
-## Admin and public features
-
-- Scrypt-hashed administrator passwords, login rate limiting, database-backed sessions, CSRF protection and secure production cookies.
-- Manage services, Insights articles and testimonials. Drafts are private; publishing updates the public site through the API.
-- Set the public website's night/light default in **Website appearance**, with optional overrides for the homepage, each homepage section and the privacy page. Independently show or hide Home, About, Services, Our work, LED & AV, Insights and Contact; hidden sections are removed from the homepage and navigation. Home controls the hero section, while all other sections remain independent. Night mode is the initial default; settings are saved with the CMS and apply to all visitors.
-- Schedule seasonal occasions from **Website appearance**: choose Christmas, New Year, Eid, Valentine's Day or a custom occasion; upload and order up to 12 images; preview a greeting and subtle animation; and set activation dates, priority, optional New Year countdown and homepage slideshow integration. Dates are evaluated in `Africa/Dar_es_Salaam`; active occasion slides are appended to promotional slides and automatically removed outside the schedule. The higher-priority active occasion wins, with most recently saved used to break ties. Animations honor reduced-motion preferences.
-- **Media library** organizes uploads by Stage & AV, Projection, Pyrotechnics, Venues & Effects, Client logo, or Other / entry image, with a category filter. Gallery photos appear directly in the public gallery; client logos appear in the client-logo section and use their caption as the client name. Existing built-in client logos can be edited from their image references in the library.
-- For any non-logo image, choose whether it also appears in the homepage slideshow. Every Stage & AV image automatically appears in the LED & AV slideshow. Seasonal occasion images remain managed with the seasonal settings.
-- Editing a service's display order changes its position on the public site. Uploaded images used by published entries cannot be deleted until those entries use another image or have the image removed.
-- The footer links to a privacy-policy draft at `/privacy`.
-- Homepage hero slides use non-logo media-library images with **Include in homepage slideshow** enabled; when homepage images are uploaded, they replace the two sample hero slides. The LED & AV section shows every Stage & AV image.
-- Both slideshows bring each next image in from the left while the current image exits to the right, looping continuously from the last image to the first. They offer previous/next controls and pause off-screen or when the browser tab is hidden, resuming from the current image when visible again. The home hero links directly to the work gallery.
-- `/robots.txt` and `/sitemap.xml` are served by the application.
-- Upload JPEG, PNG, WebP or AVIF images up to 8 MB. Uploads are decoded, resized and converted to WebP. Images referenced by published content cannot be deleted.
-- Project enquiries are validated and saved for review in the dashboard. Optional email notifications can be configured with SMTP settings in `.env`.
-- Public content remains available in the bundled frontend if the API is unreachable; the page displays an explicit service warning. Enquiry submission requires the API.
+- Versioned JSON API under `/api/v1`, with health and database-readiness checks at `/api/v1/health` and `/api/v1/ready`.
+- Admin session authentication, CSRF protection, login rate limiting, Argon2id password hashes with legacy scrypt verification, secure production cookies, audit logging, and an Account security page for password changes with the same strong-password requirements.
+- Manage services, Insights articles, testimonials, enquiries, website appearance and seasonal occasions.
+- Website appearance lets admins set the device, light or night default, enable or disable the visitor theme switch, and override individual pages or sections. Visitor choices are saved in that browser.
+- **Media library** categories: Stage & AV, Projection, Pyrotechnics, Venues & Effects, Client logo, and general/entry images. Photos appear in the public gallery; client logos appear in the client-logo section.
+- Non-logo photos can be included in the homepage slideshow. Stage & AV photos are also shown in the LED & AV slideshow.
+- Upload JPEG, PNG, WebP or AVIF images up to 8 MB. Uploads are decoded and converted to WebP at a maximum of 2400 pixels per side when that produces a smaller file; otherwise the original is kept. The final image bytes are stored in the media database record.
+- Optional enquiry email notifications use SMTP settings. Enquiries remain stored if SMTP is not configured.
+- The frontend can display bundled content when the API is unreachable; this does not mean the CMS is connected. A static-only host cannot provide login, database, uploads or enquiry storage.
 
 ## Checks
 
 ```powershell
 npm run lint
 npm test
-npm run build
+npm run test:api
 ```
 
-For production, build the frontend and start the complete Express application:
+`npm test` builds the frontend before running the existing Node test suite. `npm run test:api` runs FastAPI tests against temporary SQLite databases. You can also run the production frontend build by itself with `npm run build`.
+
+## Production and hosting
+
+### Render API deployment
+
+The backend is prepared for independent hosting on Render, with the public API hostname `https://api.revolutionevents.co.tz`. This workspace does not deploy or provision services. To deploy it yourself:
+
+1. Push this repository to GitHub and create a **Blueprint** in Render connected to the repository. Review the services and current prices before confirming. [`render.yaml`](./render.yaml) defines a Starter web service, PostgreSQL, a 1 GB persistent disk for migrating existing media files, health checks, generated session secret, and an Alembic pre-deploy migration. New image uploads are stored in PostgreSQL. These are paid resources; do not confirm provisioning unless you accept the current charges.
+2. Wait for the service deployment and database migration. In the Render service settings, add `api.revolutionevents.co.tz` as a custom domain. Render will show the DNS target to use.
+3. In the DNS provider for `revolutionevents.co.tz`, create the `api` CNAME using the exact target Render supplies. Remove conflicting records for `api`; if using a DNS proxy, leave it in DNS-only mode while Render provisions HTTPS. Wait until Render reports the custom domain and TLS certificate are active.
+4. In Render, verify the `API_PUBLIC_URL`, `ALLOWED_ORIGINS`, and `TRUSTED_HOSTS` values in the Blueprint. The frontend and API must both use HTTPS for the cross-origin admin session cookie.
+5. From the project root, build the static frontend to point at the API subdomain, then upload the resulting `dist/` files to the existing website host. In PowerShell, set the build values and run:
 
 ```powershell
+$env:BASE_PATH = '/'
+$env:VITE_BASE_PATH = '/'
+$env:VITE_API_BASE_URL = 'https://api.revolutionevents.co.tz'
 npm run build
-npm start
 ```
 
-Set `NODE_ENV=production` and a unique `SESSION_SECRET` of at least 32 characters in the hosting environment before running it. Production cookies require HTTPS. The server requires the persistent storage and network configuration described below.
+6. After the API is healthy, open the Render service Shell and run `python -m backend.create_admin` to create the administrator interactively.
+7. Check `https://api.revolutionevents.co.tz/api/v1/ready`, then load the live site and test admin login, media upload and enquiry submission.
 
-Generate a secret with `node -p "require('node:crypto').randomBytes(48).toString('hex')"` and store it in the host's secret manager; do not commit it.
+Render's PostgreSQL database and persistent disk are new and will not automatically contain the records or uploads from this computer's SQLite database. The media migration copies files from the configured legacy media directory into database records; restore those files before deploying the migration if they are needed. The local database has not been uploaded or copied; plan a separate verified content/media migration if you need that existing data in production. Keep database and legacy-media backups, since they include business records and may contain personal enquiry details.
 
-## Data, backups and deployment
+For another ASGI-capable host, install dependencies from `backend/requirements.txt`, set equivalent production environment variables, run `npm run db:migrate`, and run Uvicorn on the host's required port. Configure its HTTPS proxy and persistent storage, then point the frontend build at that API origin. The website host can continue serving the static `dist/` files separately.
 
-- SQLite database: `data/revolution-events.sqlite`.
-- Optimized uploads: `data/media/`.
-- Runtime data and `.env` are ignored by Git. To back up, stop the server, set `BACKUP_DIR` to a secure location outside `DATA_DIR`, and run `npm run backup`. The complete data directory is copied into a timestamped folder. Backups contain enquiry personal data; protect them and test restoring the database and media. To restore, stop the server and copy the contents of the chosen backup folder into the configured `DATA_DIR`.
-- Run one Node server process per data directory. The SQLite-WASM persistence wrapper writes complete database snapshots; do not run multiple app instances against the same files or use ephemeral server storage.
-- The default development base path is `/revolution_events/`. For a root-domain deployment, set `BASE_PATH=/` and `VITE_BASE_PATH=/` in the host environment and build with those values.
-- For a cPanel domain-root frontend build, set `$env:BASE_PATH = '/'` and `$env:VITE_BASE_PATH = '/'` before `npm run build`. The bundled `.htaccess` routes frontend paths such as `/admin` to the app; the CMS API still requires the Node server on the same origin with `BASE_PATH=/`.
-- GitHub Pages and the existing `npm run deploy` script serve only static assets; they cannot run this API, admin login, media storage or enquiry endpoint. Deploy the complete application to a Node-capable host with persistent storage to use CMS features.
+cPanel/GitHub Pages static file hosting can serve the frontend only. It will not run FastAPI, PostgreSQL, media uploads or the admin session API unless the provider explicitly supports a persistent ASGI process and reverse proxy. Do not treat an uploaded `dist/` folder as a deployed CMS backend.
 
-Optional email notifications use `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` and `ENQUIRY_TO`. Notifications default to `revolutioneventstzltd@gmail.com`; set `ENQUIRY_TO` to override. Leave `SMTP_HOST` empty to disable email; enquiries are still stored.
+Back up the database and any legacy media files together before migration or deployment. New uploads are stored in the database, so include database backups in media recovery plans. Runtime data should not be committed; backups may contain personal enquiry data and must be protected. Do not deploy to the live website until the hosting provider, database connection, reverse proxy, persistent storage, and production readiness endpoint have been verified.
 
-## Company facts to confirm
-
-Review the [website transformation report](docs/website-transformation-report.md) and approve the contact details, service claims, client relationships and logo usage, gallery imagery, testimonials, privacy policy and enquiry-retention period before production. The privacy page is explicitly marked as a draft until the hosting location and retention policy are confirmed.
+Optional enquiry email settings are `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM`, and `ENQUIRY_TO`. Notifications default to `revolutioneventstzltd@gmail.com`; leave `SMTP_HOST` empty to disable email notifications.

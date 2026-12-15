@@ -23,11 +23,13 @@ export const appearanceVisibilityTargets = [
 
 export const defaultWebsiteAppearance = {
   defaultTheme: 'night',
+  allowThemeToggle: true,
   pages: Object.fromEntries(appearancePageTargets.map(({ key }) => [key, 'inherit'])),
   visibility: Object.fromEntries(appearanceVisibilityTargets.map(({ key }) => [key, true])),
 }
 
 export const websiteAppearanceUpdateKey = 'revolution-website-appearance-updated'
+export const visitorThemePreferenceKey = 'revolution-visitor-theme'
 
 export function resolvePageVisibility(appearance, key) {
   return appearance.visibility?.[key] !== false

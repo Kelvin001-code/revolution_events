@@ -5,7 +5,6 @@ import {
   seasonalAnimations,
   seasonalOccasionTypes,
 } from '../data/seasonal.js'
-import { primaryAdminEmail } from '../data/admin.js'
 import SeasonalDecorations from '../components/SeasonalDecorations.jsx'
 import {
   appearancePageTargets,
@@ -18,9 +17,9 @@ import {
   clientLogoCategory,
   mediaCategories,
 } from '../data/gallery.js'
+import { apiFetch } from '../api.js'
 import '../styles/admin.css'
 
-const apiBase = `${import.meta.env.BASE_URL}api`
 const adminImageUrl = (value) => {
   if (!value) return ''
   if (/^(https?:|data:|blob:)/i.test(value) || value.startsWith('/')) return value
@@ -35,6 +34,7 @@ const sections = [
   { key: 'media', label: 'Media library' },
   { key: 'enquiries', label: 'Enquiries' },
   { key: 'appearance', label: 'Website appearance' },
+  { key: 'security', label: 'Account security' },
 ]
 
 const entryTitles = {
@@ -77,6 +77,59 @@ const entryFields = {
     { name: 'quote', label: 'Testimonial', multiline: true },
   ],
   clients: [{ name: 'alt', label: 'Logo description (alt text)' }],
+}
+
+const passwordRules = [
+  { label: 'At least 8 characters', test: (value) => value.length >= 8 },
+  { label: 'One uppercase letter (A–Z)', test: (value) => /[A-Z]/.test(value) },
+  { label: 'One lowercase letter (a–z)', test: (value) => /[a-z]/.test(value) },
+  { label: 'One number (0–9)', test: (value) => /[0-9]/.test(value) },
+  { label: 'One symbol (for example, ! or #)', test: (value) => /[^A-Za-z0-9\s]/.test(value) },
+]
+
+function PasswordField({ name, label, autoComplete, minLength, maxLength, onChange }) {
+  const [visible, setVisible] = useState(false)
+  const action = `${visible ? 'Hide' : 'Show'} ${label.toLowerCase()}`
+
+  return (
+    <div className="admin-password-field">
+      <label htmlFor={`admin-${name}`}>{label}</label>
+      <span className="admin-password-input-wrap">
+        <input
+          id={`admin-${name}`}
+          name={name}
+          type={visible ? 'text' : 'password'}
+          autoComplete={autoComplete}
+          minLength={minLength}
+          maxLength={maxLength}
+          onChange={onChange}
+          required
+        />
+        <button
+          className="admin-password-toggle"
+          type="button"
+          aria-label={action}
+          aria-pressed={visible}
+          title={action}
+          onClick={() => setVisible((current) => !current)}
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.7"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M2.5 12s3.3-6 9.5-6 9.5 6 9.5 6-3.3 6-9.5 6-9.5-6-9.5-6Z" />
+            <circle cx="12" cy="12" r="2.5" />
+            {visible && <path d="m4 4 16 16" />}
+          </svg>
+        </button>
+      </span>
+    </div>
+  )
 }
 
 function editorSnapshot(editor) {
@@ -123,7 +176,7 @@ function Login({ onLogin, csrfToken, theme }) {
     setBusy(true)
     const values = new FormData(event.currentTarget)
     try {
-      const response = await fetch(`${apiBase}/admin/login`, {
+      const response = await apiFetch('/auth/login', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -150,17 +203,16 @@ function Login({ onLogin, csrfToken, theme }) {
       </a>
       <section className="admin-panel admin-login-panel">
         <p className="eyebrow">Content management</p>
-        <h1>Administrator sign in</h1>
-        <p>Administrator email: {primaryAdminEmail}</p>
+        <h1>Administrator</h1>
+        <p className="admin-login-description">
+          Sign in to manage your website, media and enquiries.
+        </p>
         <form className="admin-form" onSubmit={submit}>
           <label>
             Email
-            <input name="email" type="email" autoComplete="username" defaultValue={primaryAdminEmail} required />
+            <input name="email" type="email" autoComplete="username" required />
           </label>
-          <label>
-            Password
-            <input name="password" type="password" autoComplete="current-password" required />
-          </label>
+          <PasswordField name="password" label="Password" autoComplete="current-password" />
           {error && <p className="admin-message is-error" role="alert">{error}</p>}
           <button className="admin-button is-primary" type="submit" disabled={busy || !csrfToken}>
             {busy ? 'Signing in…' : 'Sign in'}
@@ -168,6 +220,88 @@ function Login({ onLogin, csrfToken, theme }) {
         </form>
       </section>
     </main>
+  )
+}
+
+function AccountSecurity({ onSave, busy }) {
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const missingPasswordRules = passwordRules.filter(({ test }) => !test(newPassword))
+
+  async function submit(event) {
+    event.preventDefault()
+    setMessage('')
+    setError('')
+    const form = event.currentTarget
+    const values = new FormData(form)
+    if (missingPasswordRules.length) {
+      setError(`Password does not meet these requirements: ${missingPasswordRules.map(({ label }) => label).join('; ')}.`)
+      return
+    }
+    if (values.get('newPassword') !== values.get('confirmPassword')) {
+      setError('New passwords do not match.')
+      return
+    }
+    try {
+      await onSave(values)
+      form.reset()
+      setNewPassword('')
+      setMessage('Password changed. Other administrator sessions have been signed out.')
+    } catch (requestError) {
+      setError(requestError.message)
+    }
+  }
+
+  return (
+    <section className="admin-panel">
+      <div className="admin-panel-heading">
+        <div>
+          <p className="eyebrow">Account security</p>
+          <h2>Change your password</h2>
+        </div>
+      </div>
+      <form className="admin-form" onSubmit={submit}>
+        <PasswordField name="currentPassword" label="Current password" autoComplete="current-password" />
+        <PasswordField
+          name="newPassword"
+          label="New password"
+          autoComplete="new-password"
+          maxLength={128}
+          onChange={(event) => setNewPassword(event.target.value)}
+        />
+        <div className="admin-password-guidance">
+          <p>Password requirements</p>
+          <ul className="admin-password-requirements">
+            {passwordRules.map(({ label, test }) => {
+              const isMet = test(newPassword)
+              return (
+                <li className={isMet ? 'is-met' : ''} key={label}>
+                  <span aria-hidden="true">{isMet ? '✓' : '○'}</span>
+                  {label}
+                </li>
+              )
+            })}
+          </ul>
+        </div>
+        <PasswordField
+          name="confirmPassword"
+          label="Confirm new password"
+          autoComplete="new-password"
+          maxLength={128}
+        />
+        <div className="admin-password-reminder" role="note">
+          <strong>Important:</strong> Enter the same password in both fields and save it somewhere secure.
+          It cannot be recovered after you leave this page.
+        </div>
+        <p className="admin-help">Changing your password signs out other active sessions.</p>
+        {error && <p className="admin-message is-error" role="alert">{error}</p>}
+        {message && <p className="admin-message is-success" role="status">{message}</p>}
+        <button className="admin-button is-primary" type="submit" disabled={busy}>
+          {busy ? 'Saving…' : 'Change password'}
+        </button>
+      </form>
+    </section>
   )
 }
 
@@ -608,8 +742,8 @@ function WebsiteAppearance({ appearance, onChange, onSave, busy }) {
         </div>
       </div>
       <p className="admin-help">
-        Night mode is the default. Choose a site-wide mode, then set any page or homepage section
-        to a different mode when needed.
+        Choose the default mode and whether visitors can switch themes. Explicit page and section
+        overrides remain in effect when visitors use the theme button.
       </p>
       <fieldset className="admin-appearance-visibility">
         <legend>Show or hide pages and sections</legend>
@@ -639,9 +773,18 @@ function WebsiteAppearance({ appearance, onChange, onSave, busy }) {
           value={appearance.defaultTheme}
           onChange={(event) => onChange({ ...appearance, defaultTheme: event.target.value })}
         >
+          <option value="system">Device default</option>
           <option value="night">Night mode</option>
           <option value="light">Light mode</option>
         </select>
+      </label>
+      <label className="admin-appearance-visitor-toggle">
+        <input
+          type="checkbox"
+          checked={appearance.allowThemeToggle !== false}
+          onChange={(event) => onChange({ ...appearance, allowThemeToggle: event.target.checked })}
+        />
+        <span>Allow visitors to switch between light and night mode</span>
       </label>
       <div className="admin-appearance-list">
         {appearancePageTargets.map(({ key, label, parentKey }) => (
@@ -1241,11 +1384,11 @@ export default function AdminApp() {
     let active = true
     async function initialize() {
       try {
-        const csrfResponse = await fetch(`${apiBase}/admin/csrf`)
+        const csrfResponse = await apiFetch('/auth/csrf')
         const csrf = await readResponse(csrfResponse)
         if (!active) return
         setCsrfToken(csrf.csrfToken)
-        const sessionResponse = await fetch(`${apiBase}/admin/session`)
+        const sessionResponse = await apiFetch('/auth/me')
         const sessionResult = await readResponse(sessionResponse)
         if (active) setUser(sessionResult.user)
       } catch (requestError) {
@@ -1262,7 +1405,7 @@ export default function AdminApp() {
     const headers = {}
     if (csrfToken && method !== 'GET') headers['X-CSRF-Token'] = csrfToken
     if (body && !formData) headers['Content-Type'] = 'application/json'
-    const response = await fetch(`${apiBase}${url}`, {
+    const response = await apiFetch(url, {
       method,
       headers,
       body: body ? (formData ? body : JSON.stringify(body)) : undefined,
@@ -1545,13 +1688,31 @@ export default function AdminApp() {
 
   async function logout() {
     try {
-      await request('/admin/logout', { method: 'POST' })
+      await request('/auth/logout', { method: 'POST' })
       setUser(null)
       setView('overview')
       setNotice('')
       setError('')
     } catch (requestError) {
       showError(requestError)
+    }
+
+  }
+
+  async function changePassword(values) {
+    setBusy(true)
+    try {
+      const result = await request('/auth/password', {
+        method: 'POST',
+        body: {
+          currentPassword: values.get('currentPassword'),
+          newPassword: values.get('newPassword'),
+          confirmPassword: values.get('confirmPassword'),
+        },
+      })
+      setCsrfToken(result.csrfToken)
+    } finally {
+      setBusy(false)
     }
   }
 
@@ -1684,7 +1845,7 @@ export default function AdminApp() {
 
         {view === 'overview' && (
           <section className="admin-stat-grid" aria-label="CMS overview">
-            {sections.filter(({ key }) => !['overview', 'media', 'appearance'].includes(key)).map(({ key, label }) => (
+            {sections.filter(({ key }) => !['overview', 'media', 'appearance', 'security'].includes(key)).map(({ key, label }) => (
               <button className="admin-stat-card" type="button" key={key} onClick={() => setView(key)}>
                 <span>{label}</span>
                 <strong>{counts[key] ?? 0}</strong>
@@ -1792,6 +1953,10 @@ export default function AdminApp() {
               onUploadImage={uploadOccasionImage}
             />
           </>
+        )}
+
+        {view === 'security' && (
+          <AccountSecurity onSave={changePassword} busy={busy} />
         )}
       </main>
     </div>

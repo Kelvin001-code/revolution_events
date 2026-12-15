@@ -1,0 +1,38 @@
+services:
+  - type: web
+    name: revolution-events-api
+    runtime: python
+    plan: starter
+    buildCommand: pip install -r backend/requirements.txt
+    startCommand: uvicorn backend.app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/v1/ready
+    disk:
+      name: revolution-events-media
+      mountPath: /opt/render/project/src/data
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.10
+      - key: ENVIRONMENT
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: revolution-events-db
+          property: connectionString
+      - key: DATA_DIR
+        value: /opt/render/project/src/data
+      - key: API_PUBLIC_URL
+        value: https://api.revolutionevents.co.tz
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: TRUSTED_HOSTS
+        value: '["api.revolutionevents.co.tz","revolution-events-api.onrender.com"]'
+      - key: ALLOWED_ORIGINS
+        value: '["https://revolutionevents.co.tz","https://www.revolutionevents.co.tz"]'
+    preDeployCommand: alembic -c backend/alembic.ini upgrade head
+
+databases:
+  - name: revolution-events-db
+    plan: basic-256mb
+    databaseName: revolution_events
+    user: revolution_events

@@ -11,8 +11,10 @@ import {
   defaultWebsiteAppearance,
   resolvePageVisibility,
   resolvePageTheme,
+  visitorThemePreferenceKey,
   websiteAppearanceUpdateKey,
 } from './data/appearance.js'
+import { apiFetch } from './api.js'
 
 const asset = (filename) => {
   if (typeof filename !== 'string' || !filename) return ''
@@ -81,7 +83,7 @@ function useWebsiteAppearance() {
     let active = true
     const loadAppearance = async () => {
       try {
-        const response = await fetch(`${baseUrl}api/public/appearance`)
+        const response = await apiFetch('/public/appearance')
         if (!response.ok) throw new Error('Could not load website appearance settings.')
         const { appearance: settings } = await response.json()
         if (active) setAppearance(settings)
@@ -101,6 +103,50 @@ function useWebsiteAppearance() {
   }, [])
 
   return appearance
+}
+
+function useVisitorTheme(appearance) {
+  const [visitorTheme, setVisitorTheme] = useState(() => {
+    const savedTheme = window.localStorage.getItem(visitorThemePreferenceKey)
+    return savedTheme === 'light' || savedTheme === 'night' ? savedTheme : null
+  })
+  const [systemTheme, setSystemTheme] = useState(() => (
+    window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'night'
+  ))
+
+  useEffect(() => {
+    const preference = window.matchMedia?.('(prefers-color-scheme: light)')
+    if (!preference) return undefined
+
+    const updateSystemTheme = (event) => setSystemTheme(event.matches ? 'light' : 'night')
+    updateSystemTheme(preference)
+    preference.addEventListener('change', updateSystemTheme)
+    return () => preference.removeEventListener('change', updateSystemTheme)
+  }, [])
+
+  useEffect(() => {
+    const syncVisitorTheme = (event) => {
+      if (event.key !== visitorThemePreferenceKey) return
+      setVisitorTheme(event.newValue === 'light' || event.newValue === 'night' ? event.newValue : null)
+    }
+    window.addEventListener('storage', syncVisitorTheme)
+    return () => window.removeEventListener('storage', syncVisitorTheme)
+  }, [])
+
+  const defaultTheme = appearance.defaultTheme === 'system'
+    ? systemTheme
+    : appearance.defaultTheme === 'light' ? 'light' : 'night'
+  const theme = appearance.allowThemeToggle !== false && visitorTheme
+    ? visitorTheme
+    : defaultTheme
+
+  const toggleTheme = () => {
+    const nextTheme = theme === 'light' ? 'night' : 'light'
+    window.localStorage.setItem(visitorThemePreferenceKey, nextTheme)
+    setVisitorTheme(nextTheme)
+  }
+
+  return { theme, toggleTheme }
 }
 
 function usePageMetadata(title, description, route = '') {
@@ -141,7 +187,13 @@ function SectionIntro({ id, eyebrow, title, description }) {
   )
 }
 
-function Header({ isSubpage = false, theme = 'night', appearance = defaultWebsiteAppearance }) {
+function Header({
+  isSubpage = false,
+  theme = 'night',
+  visitorTheme = theme,
+  appearance = defaultWebsiteAppearance,
+  onToggleTheme,
+}) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [activeSection, setActiveSection] = useState('home')
   const visibility = appearance.visibility || defaultWebsiteAppearance.visibility
@@ -191,7 +243,29 @@ function Header({ isSubpage = false, theme = 'night', appearance = defaultWebsit
       </a>
 
       {visibleNavigation.length > 0 && (
-        <>
+        <nav
+          className={`primary-navigation${menuOpen ? ' is-open' : ''}`}
+          id="primary-navigation"
+          aria-label="Main navigation"
+        >
+          {visibleNavigation.map(({ label, href }) => {
+            const sectionId = href.slice(1)
+            return (
+              <a
+                key={href}
+                href={sectionLink(href)}
+                className={activeSection === sectionId ? 'is-active' : ''}
+                aria-current={activeSection === sectionId ? 'location' : undefined}
+                onClick={closeMenu}
+              >
+                {label}
+              </a>
+            )
+          })}
+        </nav>
+      )}
+      <div className="header-actions">
+        {visibleNavigation.length > 0 && (
           <button
             className={`menu-toggle${menuOpen ? ' is-open' : ''}`}
             type="button"
@@ -204,28 +278,34 @@ function Header({ isSubpage = false, theme = 'night', appearance = defaultWebsit
             <span />
             <span />
           </button>
-          <nav
-            className={`primary-navigation${menuOpen ? ' is-open' : ''}`}
-            id="primary-navigation"
-            aria-label="Main navigation"
+        )}
+        {appearance.allowThemeToggle !== false && (
+          <button
+            className="visitor-theme-toggle"
+            type="button"
+            aria-label={`Switch to ${visitorTheme === 'light' ? 'night' : 'light'} mode`}
+            aria-pressed={visitorTheme === 'light'}
+            title={`Switch to ${visitorTheme === 'light' ? 'night' : 'light'} mode`}
+            onClick={() => {
+              onToggleTheme()
+              closeMenu()
+            }}
           >
-            {visibleNavigation.map(({ label, href }) => {
-              const sectionId = href.slice(1)
-              return (
-                <a
-                  key={href}
-                  href={sectionLink(href)}
-                  className={activeSection === sectionId ? 'is-active' : ''}
-                  aria-current={activeSection === sectionId ? 'location' : undefined}
-                  onClick={closeMenu}
-                >
-                  {label}
-                </a>
-              )
-            })}
-          </nav>
-        </>
-      )}
+            <span aria-hidden="true">
+              {visitorTheme === 'light' ? (
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M20.2 15.7A8.5 8.5 0 0 1 8.3 3.8 8.5 8.5 0 1 0 20.2 15.7Z" />
+                </svg>
+              ) : (
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="3.7" />
+                  <path d="M12 2v2m0 16v2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42M2 12h2m16 0h2M4.93 19.07l1.42-1.42m11.3-11.3 1.42-1.42" />
+                </svg>
+              )}
+            </span>
+          </button>
+        )}
+      </div>
     </header>
   )
 }
@@ -789,14 +869,22 @@ function Work({ images, theme }) {
 
 function ClientMarks({ clients, theme }) {
   const [clientPage, setClientPage] = useState(0)
+  const [isCarouselPaused, setIsCarouselPaused] = useState(false)
+  const [isDocumentVisible, setIsDocumentVisible] = useState(() => (
+    typeof document === 'undefined' || !document.hidden
+  ))
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(() => (
+    typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  ))
   const [clientsPerPage, setClientsPerPage] = useState(() => {
     if (typeof window === 'undefined') return 12
     if (window.innerWidth >= 1080) return 12
     if (window.innerWidth >= 760) return 6
     return 4
   })
-  const [isClientVisible, setIsClientVisible] = useState(false)
-  const clientSectionRef = useRef(null)
+  const dragStart = useRef(null)
   const clientPages = []
 
   for (let index = 0; index < clients.length; index += clientsPerPage) {
@@ -822,28 +910,34 @@ function ClientMarks({ clients, theme }) {
   }, [clients.length])
 
   useEffect(() => {
-    const section = clientSectionRef.current
-    if (!section) return undefined
-    const observer = new IntersectionObserver(
-      ([entry]) => setIsClientVisible(entry.isIntersecting),
-      { threshold: 0.25 },
-    )
-    observer.observe(section)
-    return () => observer.disconnect()
+    const updateDocumentVisibility = () => setIsDocumentVisible(!document.hidden)
+    document.addEventListener('visibilitychange', updateDocumentVisibility)
+    return () => document.removeEventListener('visibilitychange', updateDocumentVisibility)
+  }, [])
+
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return undefined
+    const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const updateMotionPreference = () => setPrefersReducedMotion(motionPreference.matches)
+    updateMotionPreference()
+    motionPreference.addEventListener?.('change', updateMotionPreference)
+    return () => motionPreference.removeEventListener?.('change', updateMotionPreference)
   }, [])
 
   useEffect(() => {
     if (
-      pageCount < 2
-      || !isClientVisible
-      || window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      pageCount <= 1
+      || isCarouselPaused
+      || !isDocumentVisible
+      || prefersReducedMotion
     ) return undefined
-    const timer = window.setInterval(() => {
-      if (document.visibilityState !== 'visible') return
+
+    const interval = window.setInterval(() => {
       setClientPage((currentPage) => (currentPage + 1) % pageCount)
-    }, 8000)
-    return () => window.clearInterval(timer)
-  }, [isClientVisible, pageCount])
+    }, 5000)
+
+    return () => window.clearInterval(interval)
+  }, [pageCount, isCarouselPaused, isDocumentVisible, prefersReducedMotion])
 
   function moveClientPage(direction) {
     setClientPage((currentPage) => (
@@ -863,7 +957,6 @@ function ClientMarks({ clients, theme }) {
       className="client-section section-pad"
       data-theme={theme}
       aria-labelledby="client-title"
-      ref={clientSectionRef}
     >
       <div className="page-shell">
         <div className="client-heading">
@@ -874,7 +967,42 @@ function ClientMarks({ clients, theme }) {
             to deliver the extraordinary.
           </p>
         </div>
-        <div className="client-carousel" aria-label="Revolution Events client logos" aria-live="polite">
+        <div
+          className="client-carousel"
+          aria-label="Revolution Events client logos"
+          aria-live="polite"
+          tabIndex={0}
+          onPointerEnter={() => setIsCarouselPaused(true)}
+          onPointerLeave={() => setIsCarouselPaused(false)}
+          onFocusCapture={() => setIsCarouselPaused(true)}
+          onBlurCapture={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) {
+              setIsCarouselPaused(false)
+            }
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowLeft') moveClientPage(-1)
+            if (event.key === 'ArrowRight') moveClientPage(1)
+          }}
+          onPointerDown={(event) => {
+            if (event.isPrimary) {
+              dragStart.current = { x: event.clientX, pointerId: event.pointerId }
+              event.currentTarget.setPointerCapture?.(event.pointerId)
+            }
+          }}
+          onPointerUp={(event) => {
+            if (!dragStart.current || dragStart.current.pointerId !== event.pointerId) return
+            const distance = event.clientX - dragStart.current.x
+            dragStart.current = null
+            if (Math.abs(distance) > 40) moveClientPage(distance > 0 ? -1 : 1)
+          }}
+          onPointerCancel={() => { dragStart.current = null }}
+          onWheel={(event) => {
+            if (Math.abs(event.deltaX) > Math.abs(event.deltaY) && Math.abs(event.deltaX) > 10) {
+              moveClientPage(event.deltaX < 0 ? -1 : 1)
+            }
+          }}
+        >
           <div
             className="client-carousel-track"
             style={{ transform: `translateX(-${activePage * 100}%)` }}
@@ -970,10 +1098,10 @@ function Contact({ services, theme }) {
     setSubmitting(true)
     setMailNotice('')
     try {
-      const bootstrapResponse = await fetch(`${import.meta.env.BASE_URL}api/public/bootstrap`)
+      const bootstrapResponse = await apiFetch('/public/bootstrap')
       if (!bootstrapResponse.ok) throw new Error('The enquiry service is not ready. Refresh the page and try again.')
       const bootstrap = await bootstrapResponse.json()
-      const response = await fetch(`${import.meta.env.BASE_URL}api/public/enquiries`, {
+      const response = await apiFetch('/public/enquiries', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -1179,7 +1307,9 @@ export default function App() {
 
 function PrivacyPage() {
   const appearance = useWebsiteAppearance()
-  const theme = resolvePageTheme(appearance, 'privacy')
+  const { theme: visitorTheme, toggleTheme } = useVisitorTheme(appearance)
+  const themeAppearance = { ...appearance, defaultTheme: visitorTheme }
+  const theme = resolvePageTheme(themeAppearance, 'privacy')
   usePageMetadata(
     'Privacy Policy | Revolution Events',
     'How Revolution Events handles information submitted through the website.',
@@ -1187,8 +1317,14 @@ function PrivacyPage() {
   )
 
   return (
-    <div className="public-site" data-theme={appearance.defaultTheme}>
-      <Header isSubpage theme={theme} appearance={appearance} />
+    <div className="public-site" data-theme={visitorTheme}>
+      <Header
+        isSubpage
+        theme={theme}
+        visitorTheme={visitorTheme}
+        appearance={themeAppearance}
+        onToggleTheme={toggleTheme}
+      />
       <main className="legal-page section-pad" data-theme={theme}>
         <div className="page-shell legal-content">
           <p className="eyebrow">Privacy</p>
@@ -1236,15 +1372,17 @@ function PrivacyPage() {
           </p>
         </div>
       </main>
-      <Footer isSubpage theme={theme} appearance={appearance} />
+      <Footer isSubpage theme={theme} appearance={themeAppearance} />
     </div>
   )
 }
 
 function PublicWebsite() {
   const appearance = useWebsiteAppearance()
+  const { theme: visitorTheme, toggleTheme } = useVisitorTheme(appearance)
+  const themeAppearance = { ...appearance, defaultTheme: visitorTheme }
   const visibility = appearance.visibility || defaultWebsiteAppearance.visibility
-  const homeTheme = resolvePageTheme(appearance, 'home')
+  const homeTheme = resolvePageTheme(themeAppearance, 'home')
   usePageMetadata(
     'Revolution Events — We Engineer Experiences',
     'Revolution Events designs, produces and delivers extraordinary experiences for brands, corporations and institutions across Tanzania and beyond.',
@@ -1263,7 +1401,7 @@ function PublicWebsite() {
 
   useEffect(() => {
     let active = true
-    fetch(`${import.meta.env.BASE_URL}api/public/content`, { cache: 'no-store' })
+    apiFetch('/public/content', { cache: 'no-store' })
       .then(async (response) => {
         if (!response.ok) throw new Error('Could not load published website content.')
         return response.json()
@@ -1295,7 +1433,7 @@ function PublicWebsite() {
     const refreshSeasonalExperience = async () => {
       if (document.visibilityState !== 'visible') return
       try {
-        const response = await fetch(`${import.meta.env.BASE_URL}api/public/seasonal`, { cache: 'no-store' })
+        const response = await apiFetch('/public/seasonal', { cache: 'no-store' })
         if (!response.ok) throw new Error('Could not refresh the seasonal experience.')
         const result = await response.json()
         if (active) {
@@ -1326,9 +1464,14 @@ function PublicWebsite() {
   }, [])
 
   return (
-    <div className="public-site" data-theme={appearance.defaultTheme}>
+    <div className="public-site" data-theme={visitorTheme}>
       <a className="skip-link" href="#main-content">Skip to content</a>
-      <Header theme={homeTheme} appearance={appearance} />
+      <Header
+        theme={homeTheme}
+        visitorTheme={visitorTheme}
+        appearance={themeAppearance}
+        onToggleTheme={toggleTheme}
+      />
       {connectionState === 'offline' && (
         <p className="content-connectivity-note" role="status">
           The live content service is unavailable. The bundled website content is shown instead.
@@ -1338,44 +1481,44 @@ function PublicWebsite() {
         {resolvePageVisibility(appearance, 'home') && (
           <Hero
             images={content.heroImages}
-            theme={resolvePageTheme(appearance, 'home')}
+            theme={resolvePageTheme(themeAppearance, 'home')}
             seasonalExperience={content.seasonalExperience}
             visibility={visibility}
           />
         )}
         {resolvePageVisibility(appearance, 'about') && (
           <About
-            theme={resolvePageTheme(appearance, 'about', homeTheme)}
+            theme={resolvePageTheme(themeAppearance, 'about', homeTheme)}
             showServices={resolvePageVisibility(appearance, 'services')}
           />
         )}
         {resolvePageVisibility(appearance, 'services') && (
-          <Services services={content.services} theme={resolvePageTheme(appearance, 'services', homeTheme)} />
+          <Services services={content.services} theme={resolvePageTheme(themeAppearance, 'services', homeTheme)} />
         )}
         {resolvePageVisibility(appearance, 'ledAv') && (
           <Technology
             services={content.services}
             images={content.ledAvImages}
-            theme={resolvePageTheme(appearance, 'ledAv', homeTheme)}
+            theme={resolvePageTheme(themeAppearance, 'ledAv', homeTheme)}
             showWork={resolvePageVisibility(appearance, 'work')}
           />
         )}
         {resolvePageVisibility(appearance, 'work') && (
-          <Work images={content.galleryImages} theme={resolvePageTheme(appearance, 'work', homeTheme)} />
+          <Work images={content.galleryImages} theme={resolvePageTheme(themeAppearance, 'work', homeTheme)} />
         )}
-        <ClientMarks clients={content.clients} theme={resolvePageTheme(appearance, 'clients', homeTheme)} />
+        <ClientMarks clients={content.clients} theme={resolvePageTheme(themeAppearance, 'clients', homeTheme)} />
         <Testimonials
           testimonials={content.testimonials}
-          theme={resolvePageTheme(appearance, 'testimonials', homeTheme)}
+          theme={resolvePageTheme(themeAppearance, 'testimonials', homeTheme)}
         />
         {resolvePageVisibility(appearance, 'insights') && (
-          <Insights posts={content.posts} theme={resolvePageTheme(appearance, 'insights', homeTheme)} />
+          <Insights posts={content.posts} theme={resolvePageTheme(themeAppearance, 'insights', homeTheme)} />
         )}
         {resolvePageVisibility(appearance, 'contact') && (
-          <Contact services={content.services} theme={resolvePageTheme(appearance, 'contact', homeTheme)} />
+          <Contact services={content.services} theme={resolvePageTheme(themeAppearance, 'contact', homeTheme)} />
         )}
       </main>
-      <Footer theme={homeTheme} appearance={appearance} />
+      <Footer theme={homeTheme} appearance={themeAppearance} />
     </div>
   )
 }
